@@ -1,0 +1,192 @@
+# Vana Local
+
+Os jogos ao vivo dos Desbravadores na rede local, **com ou sem internet**.
+Um PC instala a app e passa a ser o anfitrião; os jogadores entram pelo browser do
+telemóvel, na mesma rede Wi-Fi (ou no hotspot do PC), lendo um QR code.
+
+Jogos: **VanaQuest**, **VanaCamp: Infiltrados**, **VanaEspada · Onde Está?** e **VanaWords**, cada um em dois modos:
+
+- **Comunidade** — para qualquer pessoa, sem conta nem ativação; o conteúdo é criado na app e nunca dá XP nem Gold.
+- **Oficial** — num PC ativado por um coordenador do clube; usa o conteúdo e os membros do clube e envia os
+  pontos ao site, que os recalcula.
+
+> Estado (versão 1.0.0): fases 1 a 6 feitas — núcleo e atualizações, modo Oficial, pontos enviados ao site,
+> VanaCamp, VanaEspada, VanaWords, contas ligadas e VanaQuests do clube. O VanaSketch fica para depois.
+
+## Como funciona
+
+| Ecrã | Onde | Endereço |
+|---|---|---|
+| Menus e apresentação | janela da app no PC (projetor) | `/` — só abre na janela da app |
+| Comando do anfitrião | telemóvel do anfitrião ou janela no PC | `/control?room=…&token=…` (QR "Comando do anfitrião") |
+| Jogador | telemóvel de cada jogador | `/play?pin=…` (QR da sala) |
+
+- O PC é o único relógio do jogo: as intros e o fim do tempo avançam sozinhos no servidor,
+  por isso o jogo **não para** se o telemóvel do anfitrião bloquear ou perder a rede.
+- Cada ecrã recebe só o que pode ver (o telemóvel nunca recebe a resposta certa).
+- Tudo fica gravado num SQLite local: se a app fechar à força a meio, a sala pode ser
+  retomada ou terminada no ecrã inicial.
+
+### Modo Comunidade
+Sempre disponível, sem ativação. O conteúdo é criado na app (**Conteúdo → Quests**) e pode
+ser trocado em ficheiros **`.vana`** (Importar/Exportar). Tem sempre a faixa
+*"Conteúdo criado pelos jogadores — não é conteúdo oficial dos Desbravadores."*,
+não mostra o logo do clube e **nunca dá XP/Gold**. No modo Oficial aparece o logo do clube (o da app do
+site no telemóvel), que vem no pacote oficial.
+
+### Modo Oficial
+1. **Ativar** (uma vez, com internet): no início, "Ativar modo Oficial" → escolher o clube e o nome do PC.
+   A app gera as chaves do PC (Ed25519; a privada fica cifrada com o `safeStorage` do Windows),
+   mostra um código curto e abre o site do clube no browser. Um **coordenador** confirma o código no site.
+2. A app descarrega o **pacote oficial assinado** pelo site (membros, quests, definições, época) e
+   verifica a assinatura com a chave do clube guardada na ativação. Um pacote alterado não é usado.
+3. O coordenador escolhe o **PIN local** (4–6 algarismos, guardado só como hash). O PIN é preciso
+   para **ver** as quests oficiais (têm as respostas) e para **iniciar** jogos oficiais.
+4. Com net, a app volta a descarregar o pacote ao arrancar e de 30 em 30 minutos, o que renova a
+   ativação. 30 dias sem net = expirado (o pacote é apagado; o Comunidade continua). Revogado no site
+   = tudo apagado. "Terminar ativação" apaga as chaves, o PIN e o pacote.
+5. Nos jogos oficiais os jogadores escolhem o nome numa grelha de membros ("Quem és tu?") ou entram
+   como convidados. Um membro só está uma vez na sala; o anfitrião pode **libertá-lo** para outro
+   telemóvel. Os convidados escolhem no fim a quem doam os pontos. "Guardar prémios" fecha o jogo.
+
+6. **Pontos (fase 3):** "Guardar prémios" cria um lote com quem jogou e todas as respostas,
+   assinado logo pela chave do PC e guardado no SQLite. A app envia a fila ao arrancar, sempre
+   que o site responde e de minuto a minuto (com espera crescente se falhar). O lote só sai da
+   fila com "aplicado"/"já aplicado"; rejeitados ficam visíveis com o motivo; se o site pedir
+   uma app mais nova, não envia e avisa. O site recalcula tudo — os totais da app não contam.
+   No início aparece "N jogos por enviar ao clube" e **Enviar agora**.
+
+### VanaCamp: Infiltrados (fase 4)
+- **Comunidade:** no início, VanaCamp → as opções do site (discussão presencial ou no telemóvel,
+  Diretor do Clube, atribuição de papéis) → **Criar sala**. Os jogadores escrevem o nome. Sem XP/Gold.
+  Na sala de espera o Narrador pode juntar bots (para experimentar ou completar a sala).
+- **Oficial** (página Oficial, com o PIN): só membros do clube ("Quem és tu?", sem convidados);
+  o preview dos papéis mostra os papéis de cada membro nos últimos jogos feitos neste PC.
+  "Guardar prémios" envia ao site os papéis, as noites e os votos; **o site volta a jogar o jogo** e
+  só dá pontos se chegar ao mesmo fim. Sem bots.
+- O PC é o Narrador: o comando (telemóvel) vê todos os papéis e conduz as fases; o projetor nunca
+  mostra papéis durante o jogo. Cada telemóvel recebe só o que o site lhe deixaria ver (o seu papel;
+  os infiltrados veem-se uns aos outros; o chat dos infiltrados e dos que já foram para casa só
+  chega a quem pode).
+- Os ecrãs são os do site, copiados sem mudanças de fundo: `src/renderer/shims/supabase-client.ts`
+  responde às consultas e ao "realtime" deles a partir do estado da sala, e
+  `src/games/vana-camp/ui/actions.ts` liga as 44 ações do site ao servidor local.
+
+### VanaEspada · Onde Está? (fase 5)
+- **Comunidade:** Conteúdo → **Versículos** — o banco de versículos com o editor da Gestão do site
+  (livro, capítulo, versículos, excerto, tradução, dificuldade), importar/exportar `.vana` e
+  **Nova partida** (rondas, dificuldade, tempo). Sem XP/Gold.
+- **Oficial** (página Oficial, com o PIN): os versículos vêm do pacote do clube; membros e convidados
+  (que doam os prémios no fim), como no VanaQuest. "Guardar prémios" envia as rondas e cada palpite
+  com o tempo; o site recalcula os pontos.
+- O PC é o relógio: o aviso "Ronda X/Y" e o fim do tempo avançam sozinhos. A resposta certa nunca
+  chega a um telemóvel ou ao projetor antes da revelação; os palpites dos outros também não.
+- Ecrãs copiados do site; as consultas e as RPC deles são respondidas pelo substituto do Supabase
+  a partir do estado que cada ecrã pode ver.
+
+### VanaWords (fase 5)
+- **Comunidade:** Conteúdo → **Banco do VanaWords** — o editor da Gestão do site (uma palavra ou uma lista),
+  importar/exportar `.vana`, **Criar sala**. Com menos de 25 palavras usa a lista do jogo. Na sala de espera
+  o anfitrião pode juntar bots.
+- **Oficial** (página Oficial): palavras do pacote do clube; só membros (como no site), sem bots. "Guardar prémios"
+  envia as equipas, a grelha e cada turno; o site volta a jogar o jogo e dá 100 XP + 50 Gold a quem ganhou
+  e 40 XP + 20 Gold a quem perdeu.
+- As cores das palavras escondidas só chegam ao comando e aos telemóveis dos Arautos; o telemóvel do
+  Arauto mostra a vista dele sozinho. Sem tempos: o anfitrião avança.
+- As fontes do jogo (Newsreader, Source Sans 3) vêm instaladas com a app (sem Google Fonts).
+
+A app nunca pede nem guarda a palavra-passe da conta. O lado do site está em
+`desbravadores-abrantes/docs/VanaLocal.md`.
+
+### Conta ligada e VanaQuests do clube (fase 6)
+- **Definições → A minha conta:** o membro liga a conta do site do clube a este PC (código curto confirmado no site em
+  `/app-local/ligar`). Só coordenação, dirigentes e desbravadores investidos. Só identifica: **não** dá modo Oficial nem
+  pontos. A app confirma a ligação ao arrancar e de 30 em 30 minutos; desligada no perfil do site = a app mostra-o.
+  Código: `src/main/account.ts`, `src/renderer/components/AccountCard.tsx`.
+- **Conteúdo → Quests → Do clube:** as VanaQuests que o clube partilhou na Gestão, só com a conta ligada. Ficam
+  guardadas para jogar sem net; são jogos da Comunidade (aviso no ecrã, nunca XP nem Gold). Dá para copiar uma para
+  as quests da comunidade e editá-la.
+- **Enviar ao clube…:** manda uma quest da comunidade para as sugestões do site, em nome da conta ligada. A Gestão do
+  VanaQuest revê; aprovada = quest do clube e XP para o autor. (Também se pode sugerir no site, em
+  `/jogos/vana-quest/sugerir`, carregando o `.vana`.) Código: `src/games/vana-quest/ui/ClubQuests.tsx`.
+
+## Desenvolvimento
+
+Requisitos: Node 22+, npm, [Bun](https://bun.sh) (só para os testes).
+
+```bash
+npm install          # instala e compila o better-sqlite3 para o Electron
+npm run dev          # app com o Vite (HMR, também nos telemóveis)
+npm test             # testes (bun test)
+npm run typecheck
+npm run build        # compila main (esbuild) + interface (Vite) para dist/
+npm start            # corre a versão compilada
+```
+
+Estrutura:
+
+```
+src/main/        processo principal: servidor Express + Socket.io, salas, SQLite, atualizações
+src/renderer/    interface React (menus, rotas /play e /control, ligação à sala)
+src/games/<id>/  um módulo por jogo: server.ts (lógica) + ui/ (ecrãs)
+src/shared/      tipos e utilitários copiados do site (utils/*.ts, com os testes)
+public/          imagens e sons copiados do site
+```
+
+### Ficheiros copiados do site
+Os ecrãs e a lógica do VanaQuest são **cópias** de `desbravadores-abrantes` (commit `aca118e`).
+Cada ficheiro copiado começa com um comentário com o caminho de origem e o commit, para se
+poder voltar a sincronizar. Só se trocou a camada de dados (Supabase → Socket.io); os
+imports `@/components/…`, `@/utils/…`, `@/lib/actions/…`, `next/navigation` e `next/link`
+continuam a funcionar através de aliases (ver `vite.config.ts` e `tsconfig.json`).
+
+### Testes de ponta a ponta sem a janela
+Fora da app instalada podem usar-se duas variáveis:
+`VANA_TEST_HOST_SECRET` (chave do anfitrião fixa, ≥16 caracteres) e
+`VANA_USER_DATA` (pasta de dados de teste). Na app instalada são ignoradas.
+
+```bash
+# terminal 1
+VANA_TEST_HOST_SECRET=teste-anfitriao-1234567890 VANA_USER_DATA=/tmp/vana-teste npm start
+# terminal 2 — quest de 10 perguntas com 15 telemóveis simulados
+npm run test:e2e
+```
+
+Modo Oficial sem internet nem Supabase: `node scripts/fake-club-site.cjs` (um "site do clube" que segue
+o contrato de `/api/app-local/*`) e, com a app a correr numa pasta de dados nova,
+`node scripts/e2e-oficial.cjs .` (ativa, PIN, jogo oficial com membros e convidado, pacote alterado,
+revogação) e `node scripts/e2e-resultados.cjs . A` / `B` (fila de resultados: sem net, fechar a app à
+força e reabrir, envio, app antiga, rejeitado). `node scripts/e2e-vanacamp.cjs .`: VanaCamp com
+7 telemóveis (o que cada um vê, jogo completo) e oficial com 4 membros até o lote chegar ao site.
+`node scripts/e2e-vanaespada.cjs .`: VanaEspada com 6 telemóveis e oficial (membro + convidado) até ao lote.
+`node scripts/e2e-vanawords.cjs .`: VanaWords com 4 telemóveis (quem vê as cores) e oficial até ao lote. Fora da app instalada o site do clube pode ser `http://127.0.0.1`.
+
+## Instalador e atualizações
+
+```bash
+npm run dist         # cria release/Vana-Local-Setup-<versão>.exe (NSIS), sem publicar
+npm run release      # cria e publica nas GitHub Releases de Dani77777777/vana-local
+```
+
+`npm run release` (`scripts/release.mjs`) vai buscar o token à sessão do GitHub CLI da conta dona do repositório
+(`gh auth token --user Dani77777777`): não é preciso criar token. Antes de publicar, sobe a versão em `package.json`
+e fecha o `npm run dev` (se correr ao mesmo tempo, o instalador sai estragado). Depois escreve as novidades no Release.
+
+- A app procura atualizações ao arrancar e de 4 em 4 horas e descarrega-as em segundo plano
+  (atualizações diferenciais, com blockmap).
+- Instala **só quando a app fecha**, ou com *"Reiniciar e atualizar"* — botão desativado
+  enquanto houver uma sala aberta. Nunca reinicia a meio de um jogo.
+- As notas da versão (texto da GitHub Release) aparecem no ecrã **"Novidades"** depois de atualizar.
+
+### Aviso do Windows SmartScreen
+A app ainda não tem certificado de assinatura de código. Ao instalar, o Windows pode mostrar
+*"O Windows protegeu o seu PC"*: carrega em **Mais informações → Executar mesmo assim**.
+
+### Firewall
+Na primeira vez a app explica o pedido da Firewall do Windows antes de se abrir à rede:
+marca **Redes privadas** e carrega em **Permitir acesso**. A ajuda *"Os telemóveis não
+entram?"* está no menu **Ajuda** da app.
+
+## Créditos
+- Jogos, ecrãs e regras: plataforma dos Desbravadores de Abrantes (`desbravadores-abrantes`).
+- Músicas: criadas com o [Suno](https://suno.com).

@@ -1,0 +1,33 @@
+appId: pt.desbravadores.vanalocal
+productName: Vana Local
+copyright: Desbravadores de Abrantes
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - package.json
+  - "!dist/**/*.map"
+asarUnpack:
+  - "**/node_modules/better-sqlite3/**"
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch: [x64]
+  artifactName: "Vana-Local-Setup-${version}.${ext}"
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  shortcutName: Vana Local
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  # Atualizações diferenciais (blockmap) — ligadas por omissão no NSIS.
+  differentialPackage: true
+publish:
+  provider: github
+  owner: Dani77777777
+  repo: vana-local
+  releaseType: release

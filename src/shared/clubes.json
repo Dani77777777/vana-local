@@ -1,0 +1,6 @@
+{
+  "versao": 1,
+  "clubes": [
+    { "id": "abrantes", "nome": "Desbravadores de Abrantes", "site": "https://desbravadores-abrantes.vercel.app" }
+  ]
+}

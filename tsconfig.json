@@ -1,0 +1,39 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["DOM", "DOM.Iterable", "ES2023"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "forceConsistentCasingInFileNames": true,
+    "types": ["node", "bun"],
+    "baseUrl": ".",
+    "paths": {
+      "@/components/vana-quest/*": ["src/games/vana-quest/ui/*"],
+      "@/components/vana-camp/*": ["src/games/vana-camp/ui/*"],
+      "@/components/vana-espada/*": ["src/games/vana-espada/ui/*"],
+      "@/lib/actions/vana-espada": ["src/games/vana-espada/ui/actions.ts"],
+      "@/components/vana-words/*": ["src/games/vana-words/ui/*"],
+      "@/lib/actions/vana-words": ["src/games/vana-words/ui/actions.ts"],
+      "next/font/google": ["src/renderer/shims/next-font-google.ts"],
+      "@/lib/actions/vana-camp": ["src/games/vana-camp/ui/actions.ts"],
+      "@/types/*": ["src/shared/site-types/*"],
+      "@/utils/supabase/client": ["src/renderer/shims/supabase-client.ts"],
+      "next/image": ["src/renderer/shims/next-image.tsx"],
+      "@/lib/actions/vana-quest": ["src/games/vana-quest/ui/actions.ts"],
+      "@/utils/*": ["src/shared/utils/*"],
+      "@/components/*": ["src/renderer/components/*"],
+      "@app/*": ["src/*"],
+      "next/navigation": ["src/renderer/shims/next-navigation.ts"],
+      "next/link": ["src/renderer/shims/next-link.tsx"]
+    }
+  },
+  "include": ["src", "vite.config.ts"]
+}

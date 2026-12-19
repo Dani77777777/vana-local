@@ -1,0 +1,29 @@
+# Dependências e builds (o instalador vai para os Releases do GitHub, não para o repositório)
+node_modules/
+dist/
+release/
+*.blockmap
+
+# Segredos e configuração local
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+
+# Dados locais da app (base de dados, testes de ponta a ponta)
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+vana-dev/
+test-results/
+
+# Lixo do sistema e dos editores
+*.log
+Thumbs.db
+Desktop.ini
+.DS_Store
+.vscode/
+.idea/
