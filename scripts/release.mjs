@@ -23,14 +23,15 @@ try {
   fail(`O GitHub CLI não tem sessão iniciada na conta ${owner}. Corre: gh auth login`)
 }
 
-const env = { ...process.env, GH_TOKEN: token }
+process.env.GH_TOKEN = token // também para o gh() abaixo
+const env = { ...process.env }
 try {
   execFileSync('gh', ['api', `repos/${owner}/${repo}`, '--silent'], { env, stdio: 'ignore' })
 } catch {
   fail(`O repositório ${owner}/${repo} não existe (ou a conta não tem acesso). Cria-o primeiro no GitHub.`)
 }
 try {
-  execFileSync('gh', ['api', `repos/${owner}/${repo}/releases/tags/v${version}`, '--silent'], { env, stdio: 'ignore' })
+  execFileSync('gh', ['api', `repos/${owner}/${repo}/releases/tags/v${version}`, '--silent'], { env, stdio: 'ignore' }) // só encontra Releases publicados
   fail(`Já existe um Release v${version}. Sobe a versão no package.json antes de publicar.`)
 } catch { /* não existe: ótimo */ }
 
@@ -39,7 +40,17 @@ const run = (cmd, args) => {
   const r = spawnSync(cmd, args, { cwd: root, env, stdio: 'inherit', shell: true })
   if (r.status !== 0) process.exit(r.status ?? 1)
 }
+// O Release é criado primeiro como rascunho: se o electron-builder o criar, envia os ficheiros em paralelo e
+// tenta criá-lo duas vezes ao mesmo tempo (a segunda falha e o .exe e o latest.yml ficam por enviar).
+const tag = `v${version}`
+const draft = () => { try { return JSON.parse(gh(['api', `repos/${owner}/${repo}/releases`])).find((r) => r.tag_name === tag && r.draft) } catch { return null } }
+if (!draft()) execFileSync('gh', ['release', 'create', tag, '-R', `${owner}/${repo}`, '--draft', '--title', version, '--notes', ''], { env, stdio: 'ignore' })
 run('npm', ['run', 'build'])
 run('npx', ['electron-builder', '--win', '--publish', 'always'])
+const names = (draft()?.assets ?? []).map((a) => a.name)
+const needed = [`Vana-Local-Setup-${version}.exe`, `Vana-Local-Setup-${version}.exe.blockmap`, 'latest.yml']
+const missing = needed.filter((n) => !names.includes(n))
+if (missing.length) fail(`O Release ficou em rascunho: faltam ${missing.join(', ')}. Envia-os com: gh release upload ${tag} release/<ficheiro> -R ${owner}/${repo}`)
+execFileSync('gh', ['release', 'edit', tag, '-R', `${owner}/${repo}`, '--draft=false', '--latest'], { env, stdio: 'ignore' })
 console.log(`\n✔ Versão ${version} publicada. Abre o Release no GitHub e escreve as novidades (aparecem no ecrã "Novidades" da app):`)
 console.log(`  https://github.com/${owner}/${repo}/releases/tag/v${version}\n`)
