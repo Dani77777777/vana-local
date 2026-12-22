@@ -67,7 +67,7 @@ interface AnswerResult {
 
 const SECTION_LABELS: Record<string, string> = {
   rebentos: 'Rebentos', ticoes: 'Tições', exploradores: 'Exploradores',
-  companheiros: 'Companheiros', embaixadores: 'Embaixadores',
+  companheiros: 'Companheiros', embaixadores: 'Embaixadores', lideres: 'Líderes',
 }
 
 export function PlayerScreen({ sessionId, userId, userProfile, initialSession, questions, allMembers, community = false, joinedParticipantId = null, onForget }: Props) {

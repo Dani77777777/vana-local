@@ -13,6 +13,7 @@ export const SECTION_LABELS: Record<string, string> = {
   exploradores: 'Exploradores',
   companheiros: 'Companheiros',
   embaixadores: 'Embaixadores',
+  lideres: 'Líderes',
 }
 
 type ProfileLike = {
