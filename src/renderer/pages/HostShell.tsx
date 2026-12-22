@@ -1,3 +1,4 @@
+import { HOST_DEVICE } from '@app/shared/device'
 import { createContext, useContext, useEffect, useState } from 'react'
 import { NavLink, Outlet } from 'react-router'
 import { Home, Library, Settings, LifeBuoy, Wifi, ShieldCheck, Sparkles, X } from 'lucide-react'
@@ -76,7 +77,7 @@ function NewsModal() {
 }
 
 const navCls = ({ isActive }: { isActive: boolean }) =>
-  `flex items-center gap-2 px-3 py-2 rounded-xl text-sm font-semibold transition-colors ${
+  `flex max-sm:flex-col items-center gap-0.5 sm:gap-2 px-2 sm:px-3 py-1.5 sm:py-2 rounded-xl text-sm font-semibold transition-colors ${
     isActive ? 'bg-blue-700 text-white' : 'text-gray-600 hover:bg-gray-100'
   }`
 
@@ -89,26 +90,26 @@ export function HostShell() {
     <StatusContext.Provider value={{ status, refresh }}>
       <div className="min-h-screen bg-stone-50">
         <header className="sticky top-0 z-30 bg-white/90 backdrop-blur border-b">
-          <div className="max-w-6xl mx-auto px-5 h-16 flex items-center gap-4">
-            <div className="flex items-center gap-2.5 mr-4">
-              <img src="/images/VanaLocal.png" alt="" className="w-9 h-9" />
-              <span className="font-black text-lg text-gray-900">{APP_NAME}</span>
+          <div className="max-w-6xl mx-auto px-3 sm:px-5 h-16 flex items-center gap-2 sm:gap-4">
+            <div className="flex items-center gap-2.5 sm:mr-4 min-w-0 max-sm:overflow-hidden">
+              <img src="/images/VanaLocal.png" alt="" className="w-9 h-9 object-contain" />
+              <span className="hidden md:inline font-black text-lg text-gray-900">{APP_NAME}</span>
             </div>
             <nav className="flex items-center gap-1">
-              <NavLink to="/" end className={navCls}><Home className="w-4 h-4" /> Início</NavLink>
-              <NavLink to="/conteudo" className={navCls}><Library className="w-4 h-4" /> Conteúdo</NavLink>
-              <NavLink to="/definicoes" className={navCls}><Settings className="w-4 h-4" /> Definições</NavLink>
-              <NavLink to="/ajuda" className={navCls}><LifeBuoy className="w-4 h-4" /> Ajuda</NavLink>
+              <NavLink to="/" end className={navCls}><Home className="w-4 h-4" /> <span className="max-sm:text-[11px]">Início</span></NavLink>
+              <NavLink to="/conteudo" className={navCls}><Library className="w-4 h-4" /> <span className="max-sm:text-[11px]">Conteúdo</span></NavLink>
+              <NavLink to="/definicoes" className={navCls}><Settings className="w-4 h-4" /> <span className="max-sm:text-[11px]">Definições</span></NavLink>
+              <NavLink to="/ajuda" className={navCls}><LifeBuoy className="w-4 h-4" /> <span className="max-sm:text-[11px]">Ajuda</span></NavLink>
             </nav>
             {status && (
-              <div className="ml-auto flex items-center gap-2 text-xs font-semibold text-gray-500" title="Endereço deste PC na rede">
+              <div className="ml-auto flex items-center gap-2 text-xs font-semibold text-gray-500" title={`Endereço deste ${HOST_DEVICE} na rede`}>
                 <Wifi className={`w-4 h-4 ${status.lanOpen ? 'text-green-600' : 'text-amber-500'}`} />
-                <span className="font-mono">{status.address}:{status.port}</span>
+                <span className="hidden md:inline font-mono">{status.address}:{status.port}</span>
               </div>
             )}
           </div>
         </header>
-        <main className="max-w-6xl mx-auto px-5 py-7">
+        <main className="max-w-6xl mx-auto px-3 sm:px-5 py-5 sm:py-7">
           <Outlet />
         </main>
       </div>

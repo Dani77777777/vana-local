@@ -10,7 +10,8 @@ const project = path.resolve(process.argv[2] || '.')
 const { io } = createRequire(path.join(project, 'package.json'))('socket.io-client')
 const BASE = 'http://127.0.0.1:47800'
 const SITE = 'http://127.0.0.1:4799'
-const H = { 'content-type': 'application/json', 'x-vana-host': 'teste-anfitriao-1234567890' }
+const SECRET = process.env.VANA_TEST_HOST_SECRET || 'teste-anfitriao-1234567890'
+const H = { 'content-type': 'application/json', 'x-vana-host': SECRET }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const api = async (m, p, b) => { const r = await fetch(BASE + '/api/host' + p, { method: m, headers: H, body: b ? JSON.stringify(b) : undefined }); const j = await r.json(); if (r.status !== 200) throw new Error(p + ': ' + j.error); return j }
 const site = (p, m = 'POST') => fetch(SITE + p, { method: m }).then((r) => r.json())
@@ -54,7 +55,7 @@ async function play(ctrl, phones) {
   for (const r of (await api('GET', '/status')).rooms) await api('POST', `/rooms/${r.roomId}/close`)
   const room = await api('POST', '/rooms', { gameId: 'vana-words', mode: 'community', options: {} })
   const ctrl = await connect({ role: 'control', roomId: room.roomId, token: room.controlToken })
-  const pres = await connect({ role: 'presentation', hostSecret: 'teste-anfitriao-1234567890', roomId: room.roomId })
+  const pres = await connect({ role: 'presentation', hostSecret: SECRET, roomId: room.roomId })
   const phones = []
   for (const name of ['Ana', 'Bruno', 'Carla', 'Dinis']) {
     const s = await connect({ role: 'player', pin: room.pin })

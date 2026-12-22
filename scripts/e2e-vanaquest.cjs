@@ -7,14 +7,18 @@ const project = require('path').resolve(process.argv[2] || '.')
 const req = createRequire(path.join(project, 'package.json'))
 const { io } = req('socket.io-client')
 const BASE = 'http://127.0.0.1:47800'
-const SECRET = 'teste-anfitriao-1234567890'
+// Android: os jogadores entram pela rede do telemóvel (ver android/README.md).
+const LAN = process.env.VANA_TEST_LAN || BASE
+const SECRET = process.env.VANA_TEST_HOST_SECRET || 'teste-anfitriao-1234567890'
 const H = { 'content-type': 'application/json', 'x-vana-host': SECRET }
 const api = async (m, p, b) => { const r = await fetch(BASE + '/api/host' + p, { method: m, headers: H, body: b ? JSON.stringify(b) : undefined }); const j = await r.json(); if (!r.ok) throw new Error(p + ': ' + j.error); return j }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+// Diferença para o relógio do servidor (no Android é outro aparelho), como em src/renderer/lib/room.tsx.
+let clock = -Infinity
 const fails = []
 const check = (cond, msg) => { if (!cond) { fails.push(msg); console.log('  ✗', msg) } else console.log('  ✓', msg) }
 function calcPoints(t, e, m, streak) { const max = 10 * m; const sp = Math.round(Math.max(0, max * (1 - e / (t * 1000))) * 1000) / 1000; const mult = streak >= 10 ? 5 : streak >= 7 ? 4 : streak >= 5 ? 3 : streak >= 3 ? 2 : 1; const sb = Math.round(sp * (mult - 1) * 1000) / 1000; return Math.round((sp + sb) * 1000) / 1000 }
-function connect(auth) { return new Promise((res, rej) => { const s = io(BASE, { auth, transports: ['websocket'], reconnection: false }); s.last = null; s.all = []; s.on('room:state', (m) => { s.last = m; s.all.push(JSON.stringify(m)) }); s.once('connect', () => res(s)); s.once('connect_error', (e) => rej(e)) }) }
+function connect(auth) { return new Promise((res, rej) => { const s = io(auth.role === 'player' ? LAN : BASE, { auth, transports: ['websocket'], reconnection: false }); s.last = null; s.all = []; s.on('room:state', (m) => { clock = Math.max(clock, m.serverNow - Date.now()); s.last = m; s.all.push(JSON.stringify(m)) }); s.once('connect', () => res(s)); s.once('connect_error', (e) => rej(e)) }) }
 const emit = (s, ev, p) => new Promise((res) => s.timeout(4000).emit(ev, p, (err, r) => res(err ? { ok: false, error: String(err) } : r)))
 const waitFor = async (s, pred, ms = 30000) => { const t = Date.now(); while (Date.now() - t < ms) { if (s.last && pred(s.last.view, s.last)) return s.last; await sleep(25) } throw new Error('timeout à espera de estado; último: ' + (s.last && s.last.view.session.status)) }
 
@@ -73,7 +77,7 @@ const waitFor = async (s, pred, ms = 30000) => { const t = Date.now(); while (Da
       // pergunta 4: o comando desliga-se e ninguém responde → o servidor fecha a pergunta pelo tempo
       ctrl.disconnect()
       await waitFor(players[5].s, (pv) => pv.session.status === 'question_results' && pv.session.current_question_index === 3, (TIME + 3) * 1000)
-      const lag = Date.now() - startedAt
+      const lag = Date.now() + clock - startedAt
       check(lag >= TIME * 1000 && lag < TIME * 1000 + 1500, `sem comando, a pergunta fecha sozinha pelo tempo (${lag} ms)`)
       for (const p of players) expected.get(p.id).streak = 0
       ctrl = await connect({ role: 'control', roomId: room.roomId, token: room.controlToken })
@@ -94,7 +98,7 @@ const waitFor = async (s, pred, ms = 30000) => { const t = Date.now(); while (Da
         const res = await emit(p.s, 'room:action', { type: 'player:answer', payload: { questionId: qq.id, option: opt } })
         const e = expected.get(p.id)
         if (res.ok) {
-          if (correct) { e.streak++; e.total += calcPoints(TIME, sentAt - startedAt, qq.points_multiplier, e.streak) } else e.streak = 0
+          if (correct) { e.streak++; e.total += calcPoints(TIME, sentAt + clock - startedAt, qq.points_multiplier, e.streak) } else e.streak = 0
         }
       }))
       await waitFor(ctrl, (cv) => cv.session.status === 'question_results' && cv.session.current_question_index === q, 5000)

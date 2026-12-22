@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A versão (versionCode/versionName) é preenchida por scripts/android.mjs a partir do package.json. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="pt.desbravadores.vanalocal">
+
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application
+        android:label="@string/app_name"
+        android:icon="@drawable/icon"
+        android:theme="@style/App"
+        android:allowBackup="false"
+        android:extractNativeLibs="true"
+        android:networkSecurityConfig="@xml/network"
+        android:hardwareAccelerated="true">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|touchscreen|uiMode|density|colorMode">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- A imagem do pódio que a pessoa partilha (só essa, só para a app que escolher). -->
+        <provider
+            android:name=".SharedImages"
+            android:authorities="pt.desbravadores.vanalocal.imagens"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
+        <!-- Processo próprio: se o Android fechar os ecrãs para poupar memória, o jogo continua. -->
+        <service
+            android:name=".ServerService"
+            android:exported="false"
+            android:process=":servidor"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Servidor local de jogos: os outros telemóveis da rede jogam ligados a este." />
+        </service>
+    </application>
+</manifest>

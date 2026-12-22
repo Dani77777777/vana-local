@@ -27,3 +27,9 @@ Desktop.ini
 .DS_Store
 .vscode/
 .idea/
+
+# Android: ferramentas descarregadas (NDK, nodejs-mobile), chave de testes e APKs
+android/.tools/
+android/build/
+*.keystore
+*.apk

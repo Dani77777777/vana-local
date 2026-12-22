@@ -1,3 +1,4 @@
+import { DEVICE_NAME_EXAMPLE, HOST_DEVICE, ON_ANDROID } from '@app/shared/device'
 import { useCallback, useEffect, useState } from 'react'
 import { WordsSetupButtons } from '@app/games/vana-words/ui/WordsSetup'
 import { EspadaSetupForm } from '@app/games/vana-espada/ui/EspadaSetup'
@@ -5,7 +6,7 @@ import { CampSetupForm } from '@app/games/vana-camp/ui/CampSetup'
 import { Link, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { ShieldCheck, Lock, Unlock, RefreshCw, Play, ChevronDown, ChevronRight, LogOut, Loader2, ExternalLink, AlertTriangle } from 'lucide-react'
-import { hostApi } from '../lib/host'
+import { hostApi, hostBridge } from '../lib/host'
 import { useShellStatus } from './HostShell'
 import type { RoomInfo } from '@app/shared/types'
 
@@ -105,7 +106,7 @@ function ChoosePin({ onDone }: { onDone: () => void }) {
   return (
     <div className="space-y-3">
       <p className="font-bold text-gray-900">Escolhe o PIN local</p>
-      <p className="text-sm text-gray-600">4 a 6 algarismos. Serve para iniciar jogos oficiais e para ver as quests oficiais neste PC. Não é a palavra-passe da conta e nunca sai do PC.</p>
+      <p className="text-sm text-gray-600">4 a 6 algarismos. Serve para iniciar jogos oficiais e para ver as quests oficiais neste {HOST_DEVICE}. Não é a palavra-passe da conta e nunca sai do {HOST_DEVICE}.</p>
       <PinInput value={pin} onChange={setPin} autoFocus />
       <PinInput value={again} onChange={setAgain} />
       <button
@@ -147,14 +148,18 @@ function ActivateForm({ onStarted }: { onStarted: () => void }) {
       {site === '__other' && (
         <input value={other} onChange={(e) => setOther(e.target.value)} placeholder="https://site-do-clube.pt" className="w-full border rounded-xl px-3 py-2.5" />
       )}
-      <label className="block text-sm font-semibold text-gray-700">Nome deste PC
-        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="PC do Daniel" className="mt-1 w-full border rounded-xl px-3 py-2.5" />
+      <label className="block text-sm font-semibold text-gray-700">Nome deste {HOST_DEVICE}
+        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder={DEVICE_NAME_EXAMPLE} className="mt-1 w-full border rounded-xl px-3 py-2.5" />
       </label>
       <button
         disabled={busy || !chosen || !name.trim()}
         onClick={async () => {
           setBusy(true)
-          try { await hostApi('POST', '/official/activate', { site: chosen, deviceName: name }); onStarted() } catch (e) { toast.error(errMsg(e)) } finally { setBusy(false) }
+          try {
+            const o = await hostApi<OfficialStatus>('POST', '/official/activate', { site: chosen, deviceName: name })
+            onStarted()
+            if (o.pending) hostBridge()?.openExternal?.(o.pending.urlAtivacao)
+          } catch (e) { toast.error(errMsg(e)) } finally { setBusy(false) }
         }}
         className="w-full bg-blue-700 text-white font-bold py-3 rounded-2xl disabled:opacity-50 flex items-center justify-center gap-2"
       >
@@ -226,7 +231,7 @@ export function OfficialCard() {
       body = (
         <>
           {o.status === 'no-package' && (
-            <p className="text-sm text-amber-700">PC ativado, mas o conteúdo do clube ainda não chegou ({o.lastError ?? 'sem ligação'}).{' '}
+            <p className="text-sm text-amber-700">{ON_ANDROID ? 'Telemóvel' : 'PC'} ativado, mas o conteúdo do clube ainda não chegou ({o.lastError ?? 'sem ligação'}).{' '}
               <button onClick={() => act('/official/sync')} className="underline">Tentar outra vez</button></p>
           )}
           <ChoosePin onDone={refresh} />
@@ -249,7 +254,7 @@ export function OfficialCard() {
       body = <p className="text-sm text-amber-800 bg-amber-50 rounded-xl p-3">A ativação expirou. Liga-te à internet para renovar. O modo Comunidade continua disponível.</p>
       break
     case 'revoked':
-      body = <p className="text-sm text-red-700 bg-red-50 rounded-xl p-3">A coordenação revogou este PC. Para voltar a usar o modo Oficial, termina a ativação e ativa outra vez.</p>
+      body = <p className="text-sm text-red-700 bg-red-50 rounded-xl p-3">A coordenação revogou este {HOST_DEVICE}. Para voltar a usar o modo Oficial, termina a ativação e ativa outra vez.</p>
       break
     case 'needs-update':
       body = <p className="text-sm text-amber-800 bg-amber-50 rounded-xl p-3">Atualiza a app para usar o modo Oficial. O modo Comunidade continua disponível.</p>
@@ -272,7 +277,7 @@ export function OfficialCard() {
             onClick={() => {
               const n = o.results?.pending ?? 0
               const extra = n > 0 ? `\n\nAtenção: há ${n} jogo${n !== 1 ? 's' : ''} por enviar ao clube. Continuam guardados e a app tenta enviá-los quando houver internet.` : ''
-              if (confirm(`Terminar a ativação deste PC? O conteúdo oficial é apagado e para voltar a usá-lo é preciso um coordenador.${extra}`)) act('/official/terminate', 'Ativação terminada.')
+              if (confirm(`Terminar a ativação deste ${HOST_DEVICE}? O conteúdo oficial é apagado e para voltar a usá-lo é preciso um coordenador.${extra}`)) act('/official/terminate', 'Ativação terminada.')
             }}
             disabled={busy}
             className="ml-auto flex items-center gap-1 font-semibold text-red-600 hover:underline"
@@ -293,7 +298,7 @@ function PinGate({ status, onUnlocked }: { status: OfficialStatus; onUnlocked: (
     <div className="max-w-sm mx-auto bg-white rounded-3xl border p-7 space-y-4 text-center">
       <Lock className="w-10 h-10 text-blue-700 mx-auto" />
       <h1 className="text-xl font-black text-gray-900">PIN local</h1>
-      <p className="text-sm text-gray-600">As quests oficiais trazem as respostas certas. Escreve o PIN que o coordenador escolheu neste PC.</p>
+      <p className="text-sm text-gray-600">As quests oficiais trazem as respostas certas. Escreve o PIN que o coordenador escolheu neste {HOST_DEVICE}.</p>
       <form
         onSubmit={async (e) => {
           e.preventDefault()
@@ -344,7 +349,7 @@ export function OfficialPage() {
     return (
       <div className="max-w-lg mx-auto bg-white rounded-3xl border p-7 text-center space-y-3">
         <AlertTriangle className="w-8 h-8 text-amber-500 mx-auto" />
-        <p className="text-gray-700">O modo Oficial não está disponível neste PC.</p>
+        <p className="text-gray-700">O modo Oficial não está disponível neste {HOST_DEVICE}.</p>
         <Link to="/" className="text-blue-700 underline">Voltar ao início</Link>
       </div>
     )

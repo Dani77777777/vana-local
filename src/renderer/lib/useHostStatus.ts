@@ -20,6 +20,8 @@ export interface HostStatus {
     | { status: 'downloading'; version: string; percent: number; roomOpen: boolean }
     | { status: 'ready'; version: string; notes: string; roomOpen: boolean }
     | { status: 'error'; message: string; roomOpen: boolean }
+    /** Android: o APK novo descarrega-se no browser. */
+    | { status: 'available'; version: string; url: string; roomOpen: boolean }
 }
 
 /** Estado geral para os menus do PC; atualiza-se quando o servidor avisa (salas, atualizações). */

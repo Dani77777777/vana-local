@@ -13,6 +13,7 @@ import { Updater } from './updater'
 import { OfficialMode, type Secrets } from './official'
 import { AccountLink } from './account'
 import { ResultsQueue } from './results-queue'
+import { refreshClubList } from './club-list'
 import { APP_NAME, DEFAULT_PORT } from '../shared/constants'
 
 const isDev = !app.isPackaged && process.env.VANA_DEV === '1'
@@ -264,20 +265,11 @@ app.whenReady().then(async () => {
   // Primeiro renova (o site só aceita pontos de PCs com a ativação válida), depois envia a fila.
   official.sync().catch(() => {}).finally(() => queue.start())
   official.startSyncTimer()
-  refreshClubList().catch(() => {})
+  refreshClubList(db).catch(() => {})
   // Conta ligada: confirma no site que ainda vale (sem net fica o que havia).
   account.check().catch(() => {})
   account.startTimer()
 })
-
-/** Lista de clubes: a app traz uma cópia (funciona sem net) e atualiza-a quando pode. */
-async function refreshClubList() {
-  const res = await fetch('https://desbravadores-abrantes.vercel.app/app-local/clubes.json', { signal: AbortSignal.timeout(10_000) })
-  if (!res.ok) return
-  const data = (await res.json()) as { versao?: number; clubes?: { id: string; nome: string; site: string }[] }
-  const clubes = (data.clubes ?? []).filter((c) => typeof c.id === 'string' && typeof c.nome === 'string' && /^https:\/\//.test(c.site))
-  if (data.versao === 1 && clubes.length) setSetting(db, 'clubes', { versao: 1, clubes })
-}
 
 app.on('before-quit', () => {
   // Antes de sair (ou de instalar uma atualização): tudo gravado no ficheiro da BD.

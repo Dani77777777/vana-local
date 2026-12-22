@@ -5,6 +5,7 @@
  *  - `/play`    jogadores (telemóveis na mesma rede)
  *  - `/control` comando do anfitrião (`?token=` aleatório por sala)
  */
+import { HOST_DEVICE } from '../shared/device'
 import { wordsArautoHistory, type VWSetup } from '../games/vana-words/server'
 import type { VESetup } from '../games/vana-espada/server'
 import { campRoleHistory, type VCSetup } from '../games/vana-camp/server'
@@ -39,6 +40,8 @@ export interface ServerOptions {
   appVersion: string
   /** Estado do atualizador para os menus. */
   updaterStatus: () => unknown
+  /** Android: "Procurar agora" (no PC é a janela que trata disso). */
+  checkUpdates?: () => Promise<void>
   /** Modo Oficial (ativação, PIN, pacote). */
   official: OfficialMode
   /** Conta do membro ligada a este PC (só identifica; não dá modo Oficial nem pontos). */
@@ -283,6 +286,7 @@ export class LocalServer {
     app.post('/api/host/official/send-results', wrapAsync(async () => { await this.opts.queue.sendDue(true); return officialStatus() }))
     app.post('/api/host/official/results/:id/dismiss', wrap((req) => { this.opts.queue.dismiss(String(req.params.id)); return officialStatus() }))
     app.get('/api/host/clubs', wrap(() => getSetting(db, 'clubes', embeddedClubs)))
+    app.post('/api/host/updates/check', wrapAsync(async () => { await this.opts.checkUpdates?.() }))
     // Conta ligada a este PC
     const acc = this.opts.account
     app.post('/api/host/account/link', wrapAsync((req) => acc.start(req.body?.site, req.body?.deviceName)))
@@ -295,7 +299,7 @@ export class LocalServer {
       if (!quest) throw new Error('VanaQuest não encontrado')
       return { titulo: await acc.suggest(quest) }
     }))
-    app.get('/api/host/club-quests', wrap(() => acc.clubQuests()))
+    app.get('/api/host/club-quests', wrap((_req, res) => { res.json(acc.clubQuests()) })) // null = ainda não há nenhuma
     app.post('/api/host/club-quests/refresh', wrapAsync(() => acc.refreshClubQuests()))
     app.post('/api/host/club-quests/:id/copy', wrap((req) => {
       const quest = acc.getClubQuest(String(req.params.id))
@@ -317,14 +321,14 @@ export class LocalServer {
     // Conteúdo oficial: só com o PIN local (as quests trazem as respostas certas).
     app.get('/api/host/official/quests', wrap(() => {
       const pack = off.package()
-      if (!pack) throw new Error('O modo Oficial não está disponível neste PC.')
+      if (!pack) throw new Error(`O modo Oficial não está disponível neste ${HOST_DEVICE}.`)
       if (!off.isUnlocked()) throw new Error('Escreve o PIN local.')
       return pack.conteudo['vana-quest']
     }))
     // VanaEspada oficial: só quantos versículos com excerto há por dificuldade (para escolher as rondas).
     app.get('/api/host/official/verse-counts', wrap(() => {
       const pack = off.package()
-      if (!pack) throw new Error('O modo Oficial não está disponível neste PC.')
+      if (!pack) throw new Error(`O modo Oficial não está disponível neste ${HOST_DEVICE}.`)
       if (!off.isUnlocked()) throw new Error('Escreve o PIN local.')
       const usable = (Array.isArray(pack.conteudo['vana-espada']) ? pack.conteudo['vana-espada'] : []).filter((v) => (v.excerpt ?? '').trim().length > 0)
       const by = (d: string) => usable.filter((v) => v.difficulty === d).length
@@ -343,7 +347,7 @@ export class LocalServer {
         // Modo Oficial: só com o PC ativado, o pacote válido e o PIN local escrito.
         const official = this.opts.official
         const pack = official.package()
-        if (!pack) throw new Error('O modo Oficial não está disponível neste PC.')
+        if (!pack) throw new Error(`O modo Oficial não está disponível neste ${HOST_DEVICE}.`)
         if (!official.isUnlocked()) throw new Error('Escreve o PIN local para iniciar um jogo oficial.')
         if (!pack.jogosAtivos.includes(gameId)) throw new Error('Este jogo está desligado no site do clube.')
         const quest = pack.conteudo['vana-quest'].find((q) => q.id === String(req.body?.contentId ?? ''))
@@ -392,7 +396,7 @@ export class LocalServer {
     if (body?.mode === 'official') {
       const official = this.opts.official
       const pack = official.package()
-      if (!pack) throw new Error('O modo Oficial não está disponível neste PC.')
+      if (!pack) throw new Error(`O modo Oficial não está disponível neste ${HOST_DEVICE}.`)
       if (!official.isUnlocked()) throw new Error('Escreve o PIN local para iniciar um jogo oficial.')
       if (!pack.jogosAtivos.includes('vana-camp')) throw new Error('Este jogo está desligado no site do clube.')
       return this.rooms.create('vana-camp', 'official', {
@@ -418,7 +422,7 @@ export class LocalServer {
     if (mode === 'official') {
       const official = this.opts.official
       const pack = official.package()
-      if (!pack) throw new Error('O modo Oficial não está disponível neste PC.')
+      if (!pack) throw new Error(`O modo Oficial não está disponível neste ${HOST_DEVICE}.`)
       if (!official.isUnlocked()) throw new Error('Escreve o PIN local para iniciar um jogo oficial.')
       if (!pack.jogosAtivos.includes('vana-espada')) throw new Error('Este jogo está desligado no site do clube.')
       return this.rooms.create('vana-espada', 'official', {
@@ -436,7 +440,7 @@ export class LocalServer {
     if (body?.mode === 'official') {
       const official = this.opts.official
       const pack = official.package()
-      if (!pack) throw new Error('O modo Oficial não está disponível neste PC.')
+      if (!pack) throw new Error(`O modo Oficial não está disponível neste ${HOST_DEVICE}.`)
       if (!official.isUnlocked()) throw new Error('Escreve o PIN local para iniciar um jogo oficial.')
       if (!pack.jogosAtivos.includes('vana-words')) throw new Error('Este jogo está desligado no site do clube.')
       return this.rooms.create('vana-words', 'official', {

@@ -3,6 +3,7 @@
 Os jogos ao vivo dos Desbravadores na rede local, **com ou sem internet**.
 Um PC instala a app e passa a ser o anfitrião; os jogadores entram pelo browser do
 telemóvel, na mesma rede Wi-Fi (ou no hotspot do PC), lendo um QR code.
+Um telemóvel ou tablet Android também pode ser o anfitrião, sem PC: ver [android/README.md](android/README.md).
 
 Jogos: **VanaQuest**, **VanaCamp: Infiltrados**, **VanaEspada · Onde Está?** e **VanaWords**, cada um em dois modos:
 
@@ -10,8 +11,8 @@ Jogos: **VanaQuest**, **VanaCamp: Infiltrados**, **VanaEspada · Onde Está?** e
 - **Oficial** — num PC ativado por um coordenador do clube; usa o conteúdo e os membros do clube e envia os
   pontos ao site, que os recalcula.
 
-> Estado (versão 1.0.0): fases 1 a 6 feitas — núcleo e atualizações, modo Oficial, pontos enviados ao site,
-> VanaCamp, VanaEspada, VanaWords, contas ligadas e VanaQuests do clube. O VanaSketch fica para depois.
+> Estado (versão 1.0.2): fases 1 a 6 feitas — núcleo e atualizações, modo Oficial, pontos enviados ao site,
+> VanaCamp, VanaEspada, VanaWords, contas ligadas, VanaQuests do clube e app para Android. O VanaSketch fica para depois.
 
 ## Como funciona
 
@@ -165,17 +166,21 @@ força e reabrir, envio, app antiga, rejeitado). `node scripts/e2e-vanacamp.cjs 
 
 ```bash
 npm run dist         # cria release/Vana-Local-Setup-<versão>.exe (NSIS), sem publicar
-npm run release      # cria e publica nas GitHub Releases de Dani77777777/vana-local
+npm run android      # cria android/build/Vana-Local-<versão>.apk, sem publicar
+npm run release      # cria os dois e publica-os nas GitHub Releases de Dani77777777/vana-local
 ```
 
 `npm run release` (`scripts/release.mjs`) vai buscar o token à sessão do GitHub CLI da conta dona do repositório
 (`gh auth token --user Dani77777777`): não é preciso criar token. Antes de publicar, sobe a versão em `package.json`
 e fecha o `npm run dev` (se correr ao mesmo tempo, o instalador sai estragado). Depois escreve as novidades no Release.
+O APK precisa da chave de assinatura e das ferramentas descritas em [android/README.md](android/README.md): sem elas o
+`release` para antes de mexer no GitHub.
 
 - A app procura atualizações ao arrancar e de 4 em 4 horas e descarrega-as em segundo plano
   (atualizações diferenciais, com blockmap).
 - Instala **só quando a app fecha**, ou com *"Reiniciar e atualizar"* — botão desativado
   enquanto houver uma sala aberta. Nunca reinicia a meio de um jogo.
+- No Android a app só avisa: a pessoa descarrega o APK e instala-o por cima.
 - As notas da versão (texto da GitHub Release) aparecem no ecrã **"Novidades"** depois de atualizar.
 
 ### Aviso do Windows SmartScreen

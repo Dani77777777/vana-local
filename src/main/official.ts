@@ -11,6 +11,7 @@
  *
  * Nada aqui guarda nem pede a palavra-passe da conta do coordenador.
  */
+import { DEVICE_NAME_EXAMPLE, HOST_DEVICE } from '../shared/device'
 import fs from 'node:fs'
 import path from 'node:path'
 import { getSetting, setSetting, type DB } from './db'
@@ -198,8 +199,8 @@ export class OfficialMode {
     const site = normalizeSiteUrl(siteInput, this.deps.allowLocalHttp)
     if (!site) throw new Error('Endereço do site inválido (tem de começar por https://).')
     const deviceName = typeof deviceNameInput === 'string' ? deviceNameInput.replace(/\s+/g, ' ').trim().slice(0, 60) : ''
-    if (!deviceName) throw new Error('Escreve o nome deste PC (ex.: "PC do Daniel").')
-    if (this.identity?.deviceId) throw new Error('Este PC já está ativado. Termina a ativação primeiro.')
+    if (!deviceName) throw new Error(`Escreve o nome deste ${HOST_DEVICE} (ex.: "${DEVICE_NAME_EXAMPLE}").`)
+    if (this.identity?.deviceId) throw new Error(`Este ${HOST_DEVICE} já está ativado. Termina a ativação primeiro.`)
 
     let info: { status: number; body: unknown }
     try {
@@ -292,7 +293,7 @@ export class OfficialMode {
 
   setPin(pin: unknown) {
     const id = this.identity
-    if (!id?.deviceId) throw new Error('Este PC ainda não está ativado.')
+    if (!id?.deviceId) throw new Error(`Este ${HOST_DEVICE} ainda não está ativado.`)
     if (id.pinHash) throw new Error('O PIN já foi escolhido.')
     if (!isValidPin(pin)) throw new Error('O PIN tem de ter 4 a 6 algarismos.')
     this.saveIdentity({ ...id, pinHash: hashPin(pin) })
@@ -396,7 +397,7 @@ export class OfficialMode {
    */
   async signResults(lote: unknown): Promise<{ site: string; deviceId: string; envelope: { dados: string; assinatura: string } }> {
     const id = this.identity
-    if (!id?.deviceId) throw new Error('Este PC não está ativado.')
+    if (!id?.deviceId) throw new Error(`Este ${HOST_DEVICE} não está ativado.`)
     const privateKeyDer = await this.deps.secrets.decrypt(Buffer.from(id.devicePrivateKeyEnc, 'base64'))
     const envelope = signRequest(privateKeyDer, { tipo: 'resultados', dispositivoId: id.deviceId, appVersion: this.deps.appVersion, lote })
     return { site: id.site, deviceId: id.deviceId, envelope }

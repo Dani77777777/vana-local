@@ -6,7 +6,7 @@ import { HomePage } from './pages/HomePage'
 import { ContentPage } from './pages/ContentPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { HelpPage } from './pages/HelpPage'
-import { RoomPage } from './pages/RoomPage'
+import { ExternalRoomPage, RoomPage } from './pages/RoomPage'
 import { PlayPage } from './pages/PlayPage'
 import { ControlPage } from './pages/ControlPage'
 import { QuestEditPage } from '@app/games/vana-quest/ui/LibraryPage'
@@ -27,6 +27,8 @@ export function App() {
         <Route path="/play" element={<PlayPage />} />
         <Route path="/control" element={<ControlPage />} />
         <Route path="/sala/:roomId" element={<HostOnly><RoomPage /></HostOnly>} />
+        {/* A apresentação num ecrã ligado ao telemóvel (Android) */}
+        <Route path="/ecra/:roomId" element={<HostOnly><ExternalRoomPage /></HostOnly>} />
         <Route element={<HostOnly><HostShell /></HostOnly>}>
           <Route index element={<HomePage />} />
           <Route path="/conteudo" element={<ContentPage />} />

@@ -101,9 +101,9 @@ export function WordBankClient({ initialWords, onAddWord, onBulkAdd, onDeleteWor
       )}
 
       {/* Adicionar palavra única */}
-      <form onSubmit={handleAddSubmit} className="flex gap-2">
+      <form onSubmit={handleAddSubmit} className="flex flex-wrap gap-2">
         <input
-          className="flex-1 border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
+          className="flex-1 min-w-48 border border-gray-300 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-400"
           placeholder="Nova palavra…"
           value={newWord}
           onChange={(e) => setNewWord(e.target.value)}

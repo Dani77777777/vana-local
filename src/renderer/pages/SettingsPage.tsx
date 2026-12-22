@@ -1,3 +1,4 @@
+import { HOST_DEVICE, ON_ANDROID } from '@app/shared/device'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
 import { Wifi, RefreshCw, Info } from 'lucide-react'
@@ -5,6 +6,7 @@ import { APP_NAME } from '@app/shared/constants'
 import { hostApi, hostBridge } from '../lib/host'
 import { useShellStatus } from './HostShell'
 import { AccountCard } from '../components/AccountCard'
+import { AndroidUpdate } from '../components/AndroidUpdate'
 
 const UPDATE_LABEL: Record<string, string> = {
   idle: 'À espera da primeira verificação.',
@@ -13,6 +15,7 @@ const UPDATE_LABEL: Record<string, string> = {
   disabled: 'As atualizações automáticas só funcionam na app instalada.',
   downloading: 'A descarregar a versão nova…',
   ready: 'Versão nova pronta: vai ser instalada quando fechares a app.',
+  available: 'Há uma versão nova.',
   error: 'Não foi possível procurar atualizações (sem internet?).',
 }
 
@@ -40,11 +43,11 @@ export function SettingsPage() {
         <h2 className="font-black text-lg flex items-center gap-2"><Wifi className="w-5 h-5 text-blue-700" /> Rede</h2>
         <p className="text-sm text-gray-600">
           Os telemóveis entram em <span className="font-mono font-bold text-gray-900">{status.lanBase}/play</span>.
-          {!status.lanOpen && <span className="text-amber-700 font-semibold"> O servidor ainda só aceita ligações deste PC.</span>}
+          {!status.lanOpen && <span className="text-amber-700 font-semibold"> O servidor ainda só aceita ligações deste {HOST_DEVICE}.</span>}
         </p>
         <div className="space-y-2">
           {status.interfaces.length === 0 && (
-            <p className="text-sm text-red-600">Este PC não está ligado a nenhuma rede. Liga-te ao Wi-Fi ou ativa o Hotspot móvel.</p>
+            <p className="text-sm text-red-600">Este {HOST_DEVICE} não está ligado a nenhuma rede. Liga-te ao Wi-Fi ou ativa o {ON_ANDROID ? 'hotspot' : 'Hotspot móvel'}.</p>
           )}
           {status.interfaces.map((i) => (
             <button
@@ -73,10 +76,11 @@ export function SettingsPage() {
       <section className="bg-white rounded-3xl border p-6 space-y-3">
         <h2 className="font-black text-lg flex items-center gap-2"><RefreshCw className="w-5 h-5 text-blue-700" /> Atualizações</h2>
         <p className="text-sm text-gray-600">{UPDATE_LABEL[status.updater.status] ?? ''}</p>
+        {status.updater.status === 'available' && <AndroidUpdate {...status.updater} />}
         <button onClick={() => hostBridge()?.checkUpdates()} className="text-sm font-bold px-4 py-2 rounded-xl border hover:bg-gray-50">
           Procurar agora
         </button>
-        <p className="text-xs text-gray-400">A app procura sozinha ao arrancar e de 4 em 4 horas. Nunca se reinicia a meio de um jogo.</p>
+        <p className="text-xs text-gray-400">A app procura sozinha ao arrancar e de 4 em 4 horas. {ON_ANDROID ? 'Só se instala quando tu quiseres.' : 'Nunca se reinicia a meio de um jogo.'}</p>
       </section>
 
       <section className="bg-white rounded-3xl border p-6 space-y-1">

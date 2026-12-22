@@ -4,7 +4,8 @@
 //
 //   node scripts/fake-club-site.cjs [porta]      (por omissão 4799)
 // Extras só de teste: POST /test/approve?codigo=, /test/revoke, /test/tamper?on=1,
-// /test/results-mode?mode=ok|down|reject|old, GET /test/results (lotes recebidos)
+// /test/results-mode?mode=ok|down|reject|old, GET /test/results (lotes recebidos),
+// /test/approve-link?codigo=, /test/revoke-links, GET /test/links (contas e sugestões)
 const http = require('http')
 const crypto = require('crypto')
 const port = Number(process.argv[2] || 4799)
@@ -12,6 +13,9 @@ const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519')
 const sitePub = Buffer.from(publicKey.export({ format: 'jwk' }).x, 'base64url').toString('base64')
 const codes = new Map() // código → { pub, name, status, deviceId, expiresAt }
 const devices = new Map() // id → { pub, name, revoked, expiresAt }
+const linkCodes = new Map() // código → { pub, name, status, linkId }
+const links = new Map() // id → { pub, name, revoked, unlinked, appVersion }
+const suggestions = []
 let tamper = false
 let resultsMode = 'ok'
 const received = new Map() // local_session_id → { lote, count }
@@ -20,6 +24,8 @@ const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 const sortKeys = (v) => Array.isArray(v) ? v.map(sortKeys) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys(v[k])])) : v
 const envelope = (obj) => { const dados = JSON.stringify(sortKeys(obj)); return { dados, assinatura: crypto.sign(null, Buffer.from(dados), privateKey).toString('base64') } }
 const verifyDev = (pub, text, sig) => { try { return crypto.verify(null, Buffer.from(text), crypto.createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: Buffer.from(pub, 'base64').toString('base64url') }, format: 'jwk' }), Buffer.from(sig, 'base64')) } catch { return false } }
+// Como no site verdadeiro: só números e pontos ("1.0.1-teste" é recusada nos resultados).
+const goodVersion = (v) => typeof v === 'string' && /^\d+(\.\d+){0,3}$/.test(v)
 const fmt = (c) => `${c.slice(0, 3)}-${c.slice(3)}`
 const norm = (c) => String(c || '').toUpperCase().replace(/[\s-]/g, '')
 
@@ -55,6 +61,42 @@ http.createServer((req, res) => {
     let b = null
     try { b = body ? JSON.parse(body) : null } catch {}
     if (url.pathname === '/api/app-local/info') return json(200, { app: 'vana-local', apiVersion: 1, versaoMinimaApp: '0.2.0', clube: { id: 'teste', nome: 'Clube de Teste' }, chavePublica: sitePub })
+    if (url.pathname === '/api/app-local/conta/pedir') {
+      if (!b || typeof b.chavePublica !== 'string' || !b.nomeDispositivo) return json(400, { erro: 'Pedido inválido.' })
+      const code = crypto.randomBytes(3).toString('hex').toUpperCase().replace(/[01IO]/g, 'X')
+      linkCodes.set(code, { pub: b.chavePublica, name: b.nomeDispositivo, status: 'pending' })
+      return json(200, { codigo: fmt(code), expiraEm: new Date(Date.now() + 600000).toISOString(), urlLigacao: `http://127.0.0.1:${port}/app-local/ligar?codigo=${fmt(code)}` })
+    }
+    if (url.pathname === '/api/app-local/conta/estado') {
+      const c = linkCodes.get(norm(url.searchParams.get('codigo')))
+      if (!c) return json(200, { estado: 'unknown' })
+      return json(200, c.status === 'approved' ? { estado: 'approved', ligacaoId: c.linkId } : { estado: c.status, expiraEm: new Date(Date.now() + 600000).toISOString() })
+    }
+    const contaTipo = { quem: 'conta', 'quests-do-clube': 'quests-clube', sugerir: 'sugestao', desligar: 'conta-desligar' }[url.pathname.replace('/api/app-local/conta/', '')]
+    if (contaTipo) {
+      let d
+      try { d = JSON.parse(b.dados) } catch { return json(400, { erro: 'Pedido inválido.' }) }
+      if (d.tipo !== contaTipo || Math.abs(Date.now() - Date.parse(d.emitidoEm)) > 300000) return json(400, { erro: 'Pedido inválido.' })
+      const link = links.get(d.dispositivoId)
+      if (!link || link.unlinked || !verifyDev(link.pub, b.dados, b.assinatura)) return json(401, { erro: 'Ligação desconhecida.' })
+      if (link.revoked) return json(403, { erro: 'Esta conta foi desligada no site.' })
+      link.appVersion = d.appVersion
+      if (contaTipo === 'conta') return json(200, { nome: 'Inês Martins', cargo: 'dirigente' })
+      if (contaTipo === 'conta-desligar') { link.unlinked = true; return json(200, { ok: true }) }
+      if (contaTipo === 'sugestao') { suggestions.push(d.quest); return json(200, { titulo: d.quest.title }) }
+      return json(200, { clube: { id: 'teste', nome: 'Clube de Teste' }, quests: [{ id: 'clube-1', title: 'Quest do clube', description: null, theme: 'normal', questions: pack('x', {}).conteudo['vana-quest'][0].questions }, { id: 'clube-2', title: 'José — Do Sonho ao Propósito e o Regresso ao Egito com os Irmãos', description: null, theme: 'normal', questions: pack('x', {}).conteudo['vana-quest'][0].questions }] })
+    }
+    if (url.pathname === '/app-local/ligar' || url.pathname === '/app-local/ativar') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(`<h1>Site de testes</h1><p>${norm(url.searchParams.get('codigo'))}</p>`) }
+    if (url.pathname === '/test/approve-link') {
+      const c = linkCodes.get(norm(url.searchParams.get('codigo')))
+      if (!c) return json(404, { erro: 'sem código' })
+      const id = crypto.randomUUID()
+      links.set(id, { pub: c.pub, name: c.name, revoked: false, unlinked: false })
+      Object.assign(c, { status: 'approved', linkId: id })
+      return json(200, { ok: true, id })
+    }
+    if (url.pathname === '/test/revoke-links') { for (const l of links.values()) l.revoked = true; return json(200, { ok: true }) }
+    if (url.pathname === '/test/links') return json(200, { links: [...links.values()], suggestions })
     if (url.pathname === '/api/app-local/ativacao/pedir') {
       if (!b || typeof b.chavePublica !== 'string' || !b.nomeDispositivo) return json(400, { erro: 'Pedido inválido.' })
       const code = crypto.randomBytes(3).toString('hex').toUpperCase().replace(/[01IO]/g, 'X')
@@ -86,6 +128,7 @@ http.createServer((req, res) => {
       const dev = devices.get(d.dispositivoId)
       if (!dev || !verifyDev(dev.pub, b.dados, b.assinatura)) return json(401, { erro: 'PC desconhecido.' })
       if (dev.revoked) return json(403, { erro: 'Este PC foi revogado pela coordenação.' })
+      if (!goodVersion(d.appVersion)) return json(426, { erro: 'Atualiza a app (versão mínima 0.2.0).' })
       if (resultsMode === 'reject') return json(422, { estado: 'rejeitado', erro: 'Há um jogador que não é membro do clube.' })
       const id = d.lote.local_session_id
       const prev = received.get(id)

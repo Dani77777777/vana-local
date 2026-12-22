@@ -27,6 +27,10 @@
 .vl-community .min-h-\[100dvh\] { min-height: calc(100dvh - var(--vl-banner-h)); }
 .vl-community .h-\[100dvh\] { height: calc(100dvh - var(--vl-banner-h)); }
 
+/* Comando dentro da app para Android: desconta também a barra do anfitrião (h-14, em RoomPage.tsx). */
+.vl-host-control .min-h-screen, .vl-host-control .min-h-\[100dvh\] { min-height: calc(100dvh - 3.5rem - var(--vl-banner-h, 0px)); }
+.vl-host-control .h-screen, .vl-host-control .h-\[100dvh\] { height: calc(100dvh - 3.5rem - var(--vl-banner-h, 0px)); }
+
 /* Copiado de desbravadores-abrantes/app/globals.css @ aca118e — scrollbars e sala de espera dos jogos ao vivo. */
 /* ── Scrollbars bonitas (slim, arredondadas, translúcidas) ──────── */
 /* Em @layer base para que as utilidades do Tailwind (ex: esconder a

@@ -1,3 +1,4 @@
+import { HOST_FROM_AFAR } from '@app/shared/device'
 import { useEffect, useMemo } from 'react'
 import { useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -13,7 +14,8 @@ function Message({ title, text }: { title: string; text: string }) {
   )
 }
 
-function ControlRoom() {
+/** O comando de uma sala (dentro de um RoomProvider com o papel "control"). */
+export function ControlRoom() {
   const { msg, status, socket } = useRoom()
 
   // Avisos do servidor para o anfitrião (ex.: "X saiu da sala").
@@ -25,9 +27,9 @@ function ControlRoom() {
     return () => { socket.off('room:toast', onToast) }
   }, [socket])
 
-  if (status === 'forbidden') return <Message title="Código do comando inválido" text="Lê outra vez o QR «Comando do anfitrião» no ecrã do PC." />
-  if (status === 'not-found' || status === 'closed') return <Message title="A sala foi fechada" text="Abre uma sala nova no PC e lê o QR do comando." />
-  if (!msg) return <Message title="A ligar…" text="Confirma que este telemóvel está na mesma rede Wi-Fi que o PC." />
+  if (status === 'forbidden') return <Message title="Código do comando inválido" text={`Lê outra vez o QR «Comando do anfitrião» no ecrã do ${HOST_FROM_AFAR}.`} />
+  if (status === 'not-found' || status === 'closed') return <Message title="A sala foi fechada" text={`Abre uma sala nova no ${HOST_FROM_AFAR} e lê o QR do comando.`} />
+  if (!msg) return <Message title="A ligar…" text={`Confirma que este telemóvel está na mesma rede Wi-Fi que o ${HOST_FROM_AFAR}.`} />
 
   const mod = UI_MODULES[msg.gameId]
   if (!mod) return <Message title="Jogo indisponível" text="" />
@@ -45,7 +47,7 @@ function ControlRoom() {
       )}
       {status === 'offline' && (
         <div className="fixed top-10 inset-x-3 z-[2147482500] max-w-md mx-auto bg-black/80 text-white text-sm font-semibold rounded-2xl px-4 py-2.5 text-center">
-          Sem ligação ao PC… o jogo continua sozinho. A tentar outra vez.
+          Sem ligação ao {HOST_FROM_AFAR}… o jogo continua sozinho. A tentar outra vez.
         </div>
       )}
     </>
@@ -57,7 +59,7 @@ export function ControlPage() {
   const roomId = params.get('room') ?? ''
   const token = params.get('token') ?? ''
   const auth = useMemo(() => (roomId && token ? { role: 'control' as const, roomId, token } : null), [roomId, token])
-  if (!auth) return <Message title="Falta o código do comando" text="Lê o QR «Comando do anfitrião» no ecrã do PC." />
+  if (!auth) return <Message title="Falta o código do comando" text={`Lê o QR «Comando do anfitrião» no ecrã do ${HOST_FROM_AFAR}.`} />
   return (
     <RoomProvider auth={auth}>
       <ControlRoom />

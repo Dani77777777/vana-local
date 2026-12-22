@@ -4,6 +4,7 @@
  *    desse clube ligada ao PC. São jogos da Comunidade (aviso no ecrã, nunca XP nem Gold).
  *  - "Enviar ao clube": manda uma quest da comunidade para as sugestões do site.
  */
+import { HOST_DEVICE } from '@app/shared/device'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { toast } from 'sonner'
@@ -77,14 +78,14 @@ export function ClubQuestsSection({ onCopied }: { onCopied: () => void }) {
         <p className="text-sm text-gray-400">A carregar…</p>
       ) : !data || data.quests.length === 0 ? (
         <p className="text-sm text-gray-500">
-          {data ? 'O clube ainda não partilhou nenhuma VanaQuest.' : 'Ainda não há quests do clube neste PC. Carrega em Atualizar (precisa de internet).'}
+          {data ? 'O clube ainda não partilhou nenhuma VanaQuest.' : `Ainda não há quests do clube neste ${HOST_DEVICE}. Carrega em Atualizar (precisa de internet).`}
         </p>
       ) : (
-        <ul className="grid gap-2 sm:grid-cols-2">
+        <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {data.quests.map((q) => (
             <li key={q.id} className="bg-white rounded-xl border p-3 flex items-center gap-2">
               <div className="min-w-0 flex-1">
-                <p className="font-semibold text-gray-900 truncate">{q.title}</p>
+                <p className="font-semibold text-gray-900 line-clamp-2 break-words">{q.title}</p>
                 <p className="text-xs text-gray-400">{q.questions.length} pergunta{q.questions.length !== 1 ? 's' : ''}</p>
               </div>
               <button onClick={() => copy(q)} disabled={busy !== null} title="Copiar para as minhas quests" className="p-2 rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-50"><Copy className="w-4 h-4" /></button>

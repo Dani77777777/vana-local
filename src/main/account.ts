@@ -12,6 +12,7 @@
  * Ligar a conta NÃO dá acesso ao modo Oficial nem a pontos (isso é a ativação por um
  * coordenador, em official.ts). Nada aqui pede nem guarda a palavra-passe da conta.
  */
+import { DEVICE_NAME_EXAMPLE, HOST_DEVICE } from '../shared/device'
 import { getSetting, setSetting, type DB } from './db'
 import { SUPPORTED_API_VERSIONS, generateDeviceKeys, isValidSiteInfo, normalizeSiteUrl, signRequest } from './official-core'
 import type { Secrets } from './official'
@@ -135,7 +136,7 @@ export class AccountLink {
   /** O site recusou a ligação (desligada no perfil ou a conta perdeu a investidura). */
   private markRevoked(l: Link, erro: string | undefined) {
     setSetting(this.deps.db, CLUB_SETTING, null)
-    this.save({ ...l, revoked: true, lastError: erro ?? 'Esta conta foi desligada deste PC.' })
+    this.save({ ...l, revoked: true, lastError: erro ?? `Esta conta foi desligada deste ${HOST_DEVICE}.` })
   }
 
   // ── Ligar ────────────────────────────────────────────────────────────
@@ -144,7 +145,7 @@ export class AccountLink {
     const site = normalizeSiteUrl(siteInput, this.deps.allowLocalHttp)
     if (!site) throw new Error('Endereço do site inválido (tem de começar por https://).')
     const deviceName = typeof deviceNameInput === 'string' ? deviceNameInput.replace(/\s+/g, ' ').trim().slice(0, 60) : ''
-    if (!deviceName) throw new Error('Escreve o nome deste PC (ex.: "PC do Daniel").')
+    if (!deviceName) throw new Error(`Escreve o nome deste ${HOST_DEVICE} (ex.: "${DEVICE_NAME_EXAMPLE}").`)
     if (this.link?.linkId && !this.link.revoked) throw new Error('Já há uma conta ligada. Desliga-a primeiro.')
 
     let info: { status: number; body: unknown }
@@ -284,7 +285,7 @@ export class AccountLink {
     const b = res.body as { clube?: { id?: unknown; nome?: unknown }; quests?: unknown; erro?: string } | null
     if (res.status === 401 || res.status === 403) {
       this.markRevoked(l, b?.erro)
-      throw new Error(b?.erro ?? 'Esta conta foi desligada deste PC.')
+      throw new Error(b?.erro ?? `Esta conta foi desligada deste ${HOST_DEVICE}.`)
     }
     if (res.status === 404) throw new Error('O site do clube ainda não tem esta opção.')
     if (res.status !== 200 || !Array.isArray(b?.quests)) throw new Error(b?.erro ?? `O site respondeu ${res.status}.`)
@@ -334,7 +335,7 @@ export class AccountLink {
     const b = res.body as { titulo?: string; erro?: string } | null
     if (res.status === 401) {
       this.markRevoked(l, b?.erro)
-      throw new Error(b?.erro ?? 'Esta conta foi desligada deste PC.')
+      throw new Error(b?.erro ?? `Esta conta foi desligada deste ${HOST_DEVICE}.`)
     }
     if (res.status === 404) throw new Error('O site do clube ainda não aceita sugestões.')
     if (res.status !== 200) throw new Error(b?.erro ?? `O site respondeu ${res.status}.`)

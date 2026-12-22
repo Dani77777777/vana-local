@@ -1,3 +1,4 @@
+import { HOST_DEVICE } from '@app/shared/device'
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { RoomProvider, useRoom } from '../lib/room'
@@ -57,7 +58,7 @@ function PlayerRoom({ pin, gameId }: { pin: string; gameId: GameId }) {
   const mod = UI_MODULES[gameId]
   if (status === 'closed') return <Gone title="O jogo terminou" text="O anfitrião fechou a sala. Obrigado por jogares!" />
   if (status === 'not-found') return <Gone title="Esta sala já não existe" text="Confirma o PIN no ecrã grande." />
-  if (!mod) return <Gone title="Jogo indisponível" text="Atualiza a app no PC do anfitrião." />
+  if (!mod) return <Gone title="Jogo indisponível" text={`Atualiza a app no ${HOST_DEVICE} do anfitrião.`} />
   return (
     <>
       <mod.Player pin={pin} />

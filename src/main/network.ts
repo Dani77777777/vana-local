@@ -14,6 +14,10 @@ export interface LanInterface {
 
 const VIRTUAL = /(vethernet|virtualbox|vmware|hyper-v|wsl|docker|vbox|loopback|tailscale|zerotier|hamachi|radmin|bluetooth|npcap|tap-|tun)/i
 
+/** Android: placas do hotspot (Samsung: swlan0; outros: ap0, softap0) e dos dados móveis. */
+const ANDROID_HOTSPOT = /^(?:swlan|ap_br|ap|softap)\d/
+const ANDROID_MOBILE_DATA = /^(?:rmnet|ccmni|pdp|v4-rmnet)/
+
 function isPrivate(ip: string) {
   return /^10\./.test(ip) || /^192\.168\./.test(ip) || /^172\.(1[6-9]|2\d|3[01])\./.test(ip)
 }
@@ -32,6 +36,8 @@ export function listInterfaces(): LanInterface[] {
       if (isPrivate(a.address)) score += 10
       // "Hotspot móvel" do Windows: os telemóveis ligam-se ao PC e o PC é 192.168.137.1.
       if (a.address.startsWith('192.168.137.')) { score += 40; hint = 'Hotspot móvel do Windows' }
+      if (ANDROID_HOTSPOT.test(name)) { score += 40; hint = 'Hotspot do telemóvel' }
+      if (ANDROID_MOBILE_DATA.test(name)) { score -= 50; hint = 'dados móveis' }
       if (/wi-?fi|wlan|wireless/i.test(name)) { score += 20; hint ||= 'Wi-Fi' }
       if (/ethernet|eth|lan/i.test(name) && !VIRTUAL.test(name)) { score += 15; hint ||= 'Cabo' }
       out.push({ name, address: a.address, score, hint })

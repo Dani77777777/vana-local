@@ -1,7 +1,8 @@
+import { DEVICE_NAME_EXAMPLE, HOST_DEVICE } from '@app/shared/device'
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { UserRound, Loader2, ExternalLink } from 'lucide-react'
-import { hostApi } from '../lib/host'
+import { hostApi, hostBridge } from '../lib/host'
 import { useShellStatus } from '../pages/HostShell'
 
 /** O que vem de /api/host/status (src/main/account.ts → AccountPublicStatus). */
@@ -48,19 +49,19 @@ export function AccountCard() {
           {a.clube ? <> · {a.clube.nome}</> : null}.
         </p>
         <p className="text-xs text-gray-400">
-          Este PC aparece no teu perfil do site como «{a.deviceName}». Se lá o desligares, a app deixa de mostrar a conta.
+          Este {HOST_DEVICE} aparece no teu perfil do site como «{a.deviceName}». Se lá o desligares, a app deixa de mostrar a conta.
           {a.lastError ? <span className="text-amber-700"> {a.lastError}</span> : null}
         </p>
         <div className="flex flex-wrap gap-2">
           <button disabled={busy} onClick={() => act('/account/check', 'Ligação confirmada.')} className="text-sm font-bold px-4 py-2 rounded-xl border hover:bg-gray-50 disabled:opacity-50">Confirmar agora</button>
-          <button disabled={busy} onClick={() => act('/account/unlink', 'Conta desligada deste PC.')} className="text-sm font-bold px-4 py-2 rounded-xl border border-red-200 text-red-700 hover:bg-red-50 disabled:opacity-50">Desligar a conta</button>
+          <button disabled={busy} onClick={() => act('/account/unlink', `Conta desligada deste ${HOST_DEVICE}.`)} className="text-sm font-bold px-4 py-2 rounded-xl border border-red-200 text-red-700 hover:bg-red-50 disabled:opacity-50">Desligar a conta</button>
         </div>
       </>
     )
   } else if (a.status === 'revoked') {
     body = (
       <>
-        <p className="text-sm text-red-700 font-semibold">{a.lastError ?? 'Esta conta foi desligada deste PC.'}</p>
+        <p className="text-sm text-red-700 font-semibold">{a.lastError ?? `Esta conta foi desligada deste ${HOST_DEVICE}.`}</p>
         <button disabled={busy} onClick={() => act('/account/unlink')} className="text-sm font-bold px-4 py-2 rounded-xl border hover:bg-gray-50">Esquecer e ligar outra vez</button>
       </>
     )
@@ -88,7 +89,7 @@ export function AccountCard() {
     body = showForm ? <LinkForm onStarted={() => { setShowForm(false); refresh() }} /> : (
       <>
         <p className="text-sm text-gray-600">
-          Liga a tua conta do site do clube a este PC. Só para coordenadores, dirigentes e desbravadores investidos.
+          Liga a tua conta do site do clube a este {HOST_DEVICE}. Só para coordenadores, dirigentes e desbravadores investidos.
           Não dá acesso ao modo Oficial nem a pontos.
         </p>
         <button onClick={() => setShowForm(true)} className="text-sm font-bold px-4 py-2 rounded-xl bg-blue-700 text-white">Ligar a minha conta</button>
@@ -128,14 +129,18 @@ function LinkForm({ onStarted }: { onStarted: () => void }) {
       {site === '__other' && (
         <input value={other} onChange={(e) => setOther(e.target.value)} placeholder="https://site-do-clube.pt" className="w-full border rounded-xl px-3 py-2.5" />
       )}
-      <label className="block text-sm font-semibold text-gray-700">Nome deste PC
-        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="PC do Daniel" className="mt-1 w-full border rounded-xl px-3 py-2.5" />
+      <label className="block text-sm font-semibold text-gray-700">Nome deste {HOST_DEVICE}
+        <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder={DEVICE_NAME_EXAMPLE} className="mt-1 w-full border rounded-xl px-3 py-2.5" />
       </label>
       <button
         disabled={busy || !chosen || !name.trim()}
         onClick={async () => {
           setBusy(true)
-          try { await hostApi('POST', '/account/link', { site: chosen, deviceName: name }); onStarted() } catch (e) { toast.error(errMsg(e)) } finally { setBusy(false) }
+          try {
+            const a = await hostApi<AccountStatus>('POST', '/account/link', { site: chosen, deviceName: name })
+            onStarted()
+            if (a.pending) hostBridge()?.openExternal?.(a.pending.urlLigacao)
+          } catch (e) { toast.error(errMsg(e)) } finally { setBusy(false) }
         }}
         className="w-full bg-blue-700 text-white font-bold py-3 rounded-2xl disabled:opacity-50 flex items-center justify-center gap-2"
       >

@@ -4,6 +4,7 @@
  * (src/games/vana-words/server.ts) pelo socket da sala. O sessionId fica pela
  * compatibilidade: a sala é a do socket.
  */
+import { ON_ANDROID } from '@app/shared/device'
 import { getActiveRoom } from '@app/renderer/lib/room'
 import type { TeamId } from '@/types/vana-words'
 
@@ -54,7 +55,7 @@ export async function releaseMember(participantId: string): Promise<{ error?: st
 
 /** Na app não se apaga a sessão no comando: fecha-se a sala na janela do PC. */
 export async function deleteVanaWordsSession(_s: string): E {
-  return { error: 'Para terminar, fecha a sala na janela do PC.' }
+  return { error: `Para terminar, fecha a sala ${ON_ANDROID ? 'no ecrã da apresentação' : 'na janela do PC'}.` }
 }
 
 // Do site, sem uso na app (a sala abre-se nos menus do PC e entra-se pelo QR/PIN).

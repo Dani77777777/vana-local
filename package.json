@@ -17,6 +17,7 @@
     "start": "electron .",
     "dist": "npm run build && electron-builder --win --publish never",
     "release": "node scripts/release.mjs",
+    "android": "node scripts/android.mjs",
     "postinstall": "electron-builder install-app-deps"
   },
   "dependencies": {
@@ -48,6 +49,7 @@
     "esbuild": "^0.28.0",
     "html-to-image": "^1.11.13",
     "lucide-react": "^0.574.0",
+    "node-sqlite3-wasm": "0.9.0",
     "qrcode.react": "^4.2.0",
     "react": "19.2.3",
     "react-dom": "19.2.3",

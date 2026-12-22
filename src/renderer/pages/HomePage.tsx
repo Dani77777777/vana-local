@@ -1,3 +1,4 @@
+import { AndroidUpdate } from '../components/AndroidUpdate'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { toast } from 'sonner'
@@ -11,6 +12,14 @@ import { OfficialCard } from './OfficialPage'
 function UpdateCard() {
   const { status } = useShellStatus()
   const u = status?.updater
+  if (u?.status === 'available') {
+    return (
+      <div className="bg-blue-50 border border-blue-200 rounded-2xl px-5 py-3 space-y-2">
+        <p className="text-sm font-bold text-blue-900">Há uma versão nova ({u.version}).</p>
+        <AndroidUpdate {...u} />
+      </div>
+    )
+  }
   if (!u) return null
   if (u.status === 'downloading') {
     return (
@@ -116,7 +125,7 @@ export function HomePage() {
         </div>
       ))}
 
-      <div className="grid md:grid-cols-2 gap-5">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {/* Comunidade */}
         <section className="bg-white rounded-3xl border p-6 space-y-4">
           <div className="flex items-center gap-3">
