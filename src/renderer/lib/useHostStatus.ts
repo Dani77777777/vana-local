@@ -12,9 +12,10 @@ export interface HostStatus {
   lanBase: string
   interfaces: { name: string; address: string; score: number; hint: string }[]
   rooms: RoomInfo[]
-  recoverable: { roomId: string; gameId: GameId; title: string; finished: boolean; createdAt: string; updatedAt: string }[]
+  recoverable: { roomId: string; gameId: GameId; mode: RoomInfo['mode']; title: string; finished: boolean; createdAt: string; updatedAt: string }[]
   firewallExplained: boolean
   official: import('../pages/OfficialPage').OfficialStatus
+  event: import('../pages/OfficialPage').OfficialStatus
   updater:
     | { status: 'idle' | 'checking' | 'none' | 'disabled'; roomOpen: boolean }
     | { status: 'downloading'; version: string; percent: number; roomOpen: boolean }

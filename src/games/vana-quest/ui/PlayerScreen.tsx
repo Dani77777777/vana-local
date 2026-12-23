@@ -53,6 +53,8 @@ interface Props {
   allMembers: { id: string; full_name: string; section: string; avatar_url?: string | null }[]
   /** Modo Comunidade: sem XP nem Gold (nem escolha de destinatário). */
   community?: boolean
+  /** Modo Evento: os pontos dependem do líder do núcleo e os convidados não doam. */
+  event?: boolean
   /** Este telemóvel já entrou nesta sala (para saber se foi removido). */
   joinedParticipantId?: string | null
   /** Esquecer o jogador guardado neste telemóvel (quando sai da sala). */
@@ -70,7 +72,7 @@ const SECTION_LABELS: Record<string, string> = {
   companheiros: 'Companheiros', embaixadores: 'Embaixadores', lideres: 'Líderes',
 }
 
-export function PlayerScreen({ sessionId, userId, userProfile, initialSession, questions, allMembers, community = false, joinedParticipantId = null, onForget }: Props) {
+export function PlayerScreen({ sessionId, userId, userProfile, initialSession, questions, allMembers, community = false, event = false, joinedParticipantId = null, onForget }: Props) {
   const [session, setSession] = useState<Session>(initialSession)
   // O que este telemóvel pode ver chega do servidor local (Socket.io).
   const room = useRoom()
@@ -698,7 +700,7 @@ export function PlayerScreen({ sessionId, userId, userProfile, initialSession, q
   // ── FINISHED ───────────────────────────────────────────────────
   if (session.status === 'finished') {
     // Guest donation flow (só modo Oficial — o modo Comunidade não dá XP nem Gold)
-    if (!community && isGuest && !donationSuccess && !donationSkipped) {
+    if (!community && !event && isGuest && !donationSuccess && !donationSkipped) {
       return withReactions(
         <div className="vq-bg min-h-screen bg-gradient-to-br from-blue-900 to-indigo-900 flex flex-col p-6 gap-5 overflow-y-auto">
           <div className="text-center pt-4">
@@ -871,7 +873,7 @@ export function PlayerScreen({ sessionId, userId, userProfile, initialSession, q
             <p className="text-sky-300 text-xs font-bold uppercase tracking-wide">Pontuação final</p>
             <p className="vq-num text-white font-black text-4xl tabular-nums">{totalPoints.toFixed(3)}</p>
           </div>
-          {community ? (
+          {community || event ? (
             <div className="flex justify-around border-t border-white/10 pt-4">
               <div><p className="text-green-400 font-black text-2xl">{correctCount}</p><p className="text-sky-300 text-xs">✓ certas</p></div>
               {rankInfo.rank > 0 && <div><p className="text-white font-black text-2xl">{rankInfo.rank}º</p><p className="text-sky-300 text-xs">lugar</p></div>}
@@ -883,9 +885,10 @@ export function PlayerScreen({ sessionId, userId, userProfile, initialSession, q
             <div><p className="text-green-400 font-black text-2xl">{correctCount}</p><p className="text-sky-300 text-xs">✓</p></div>
           </div>
           )}
-          {!community && rewardsCapped && (
+          {!community && !event && rewardsCapped && (
             <p className="text-sky-300/70 text-[11px]">Prémios ajustados ao limite da sessão (máx. {MAX_SESSION_GOLD} 🪙 / {MAX_SESSION_XP} ⭐)</p>
           )}
+          {event && !isGuest && <p className="text-sky-200 text-sm">Os pontos são confirmados pelo líder do teu núcleo.</p>}
         </div>
         <a href="/play" className="text-sky-300 underline">Jogar outra vez</a>
       </div>

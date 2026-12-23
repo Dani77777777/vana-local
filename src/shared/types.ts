@@ -1,7 +1,9 @@
 import type { GameId } from './constants'
 
+/** Modos em que este aparelho é ativado num site e lhe envia os jogos (clube ou hub nacional). */
+export type ActivatedMode = 'official' | 'event'
 /** Modo da sala. O aviso depende do CONTEÚDO, não de haver uma conta iniciada. */
-export type RoomMode = 'community' | 'official'
+export type RoomMode = 'community' | ActivatedMode
 
 /** Quem está a ver: a apresentação (PC), o comando do anfitrião, ou um jogador. */
 export type Viewer = 'presentation' | 'control' | { playerId: string }
@@ -28,7 +30,7 @@ export interface HandlerResult<S> {
   toast?: { message: string; description?: string; icon?: string }
   /** Jogadores que deixaram de estar na sala (para lhes avisar o ecrã). */
   removed?: { playerId: string; reason: 'inactive' | 'removed' }[]
-  /** Modo Oficial: o anfitrião guardou os prémios — o núcleo cria o lote para enviar ao site. */
+  /** Modos Oficial e Evento: o anfitrião guardou os resultados — o núcleo cria o lote para enviar ao site. */
   resultReady?: boolean
 }
 
@@ -53,6 +55,9 @@ export interface ResultBatch {
     guest_name: string | null
     rewards_recipient_id: string | null
     rewards_skipped: boolean
+    /** Só no modo Evento: o nome mostrado e o núcleo (a inscrição pode ter sido retirada entretanto). */
+    nome?: string
+    nucleo_id?: string | null
   }[]
   actions: unknown[]
 }
@@ -75,6 +80,8 @@ export interface GameServerModule<S = unknown> {
   onResume?(ctx: RoomContext, state: S): S
   /** O que cada ecrã pode ver (ex.: papéis secretos do VanaCamp, palavra do VanaSketch). */
   publicState(state: S, viewer: Viewer, ctx: Pick<RoomContext, 'mode' | 'nowMs'>): unknown
+  /** Modo Evento: os inscritos de um núcleo, para escolher o nome (pedidos à parte: podem ser centenas). */
+  roster?(state: S, nucleoId: string): { id: string; nome: string; taken: boolean }[]
   /** O jogador ainda está na sala? (para reconexões) */
   hasPlayer(state: S, playerId: string): boolean
   /** Chave secreta do jogador (o telemóvel prova que é ele ao voltar a ligar). */

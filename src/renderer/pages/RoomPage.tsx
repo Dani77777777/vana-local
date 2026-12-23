@@ -26,6 +26,8 @@ function useCloseRoom(info: RoomInfo) {
     if (!finished && !confirm('O jogo ainda não acabou. Fechar a sala termina o jogo para todos. Continuar?')) return
     if (status === 'finished' && info.mode === 'official' && !v?.rewards_saved_at
       && !confirm('Ainda não carregaste em "Guardar prémios". Se fechares agora, os pontos deste jogo não vão para o clube. Fechar mesmo assim?')) return
+    if (status === 'finished' && info.mode === 'event' && !v?.rewards_saved_at
+      && !confirm('Ainda não carregaste em "Guardar resultados". Se fechares agora, este jogo não vai para o hub nacional. Fechar mesmo assim?')) return
     try {
       await hostApi('POST', `/rooms/${info.roomId}/close`)
       navigate('/')

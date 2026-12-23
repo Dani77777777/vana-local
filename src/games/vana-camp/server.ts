@@ -10,7 +10,7 @@
  *
  * Como no site, o tempo de cada fase é indicativo: quem avança é sempre o Narrador.
  */
-import type { GameServerModule, HandlerResult, RoomContext, Viewer, Actor, ResultBatch } from '../../shared/types'
+import type { GameServerModule, HandlerResult, RoomContext, Viewer, Actor, ResultBatch, RoomMode } from '../../shared/types'
 import {
   rolesDistribution, assignRoles, validateRoleConfig, resolveNight, tallyVotes, checkWinCondition, type PlayerSnapshot,
 } from '../../shared/utils/vana-camp'
@@ -839,7 +839,7 @@ function publicPlayer(p: VCPlayer) {
   return rest
 }
 
-export function viewFor(s: VCState, viewer: Viewer, mode: 'community' | 'official'): VCView {
+export function viewFor(s: VCState, viewer: Viewer, mode: RoomMode): VCView {
   const host = viewer === 'control' || viewer === 'presentation'
   const meId = typeof viewer === 'object' ? viewer.playerId : null
   const me = meId ? s.players.find((p) => p.id === meId) ?? null : null

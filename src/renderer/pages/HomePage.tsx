@@ -8,6 +8,7 @@ import { GAME_NAMES } from '@app/shared/constants'
 import { hostApi, hostBridge } from '../lib/host'
 import { useShellStatus } from './HostShell'
 import { OfficialCard } from './OfficialPage'
+import { EventCard } from './EventPage'
 
 function UpdateCard() {
   const { status } = useShellStatus()
@@ -58,7 +59,8 @@ export function HomePage() {
   const [busy, setBusy] = useState<string | null>(null)
   const openRoom = status?.rooms[0]
 
-  async function closeRoom(roomId: string, finished: boolean) {
+  async function closeRoom(roomId: string, finished: boolean, event = false) {
+    if (finished && event && !confirm('Se ainda não carregaste em "Guardar resultados", este jogo não vai para o hub nacional. Fechar mesmo assim?')) return
     if (!finished && !confirm('O jogo ainda não acabou. Fechar a sala termina o jogo para todos. Continuar?')) return
     setBusy(roomId)
     try {
@@ -91,12 +93,12 @@ export function HomePage() {
         <div className="bg-gradient-to-r from-green-600 to-emerald-600 text-white rounded-3xl p-5 flex flex-wrap items-center gap-4 shadow-lg">
           <MonitorPlay className="w-8 h-8 flex-shrink-0" />
           <div className="flex-1 min-w-[12rem]">
-            <p className="text-xs font-black uppercase tracking-widest text-white/80">Sala aberta · {openRoom.mode === 'official' ? 'Oficial' : 'Comunidade'} · PIN {openRoom.pin}</p>
+            <p className="text-xs font-black uppercase tracking-widest text-white/80">Sala aberta · {{ official: 'Oficial', event: 'Evento nacional', community: 'Comunidade' }[openRoom.mode]} · PIN {openRoom.pin}</p>
             <p className="font-black text-xl">{GAME_NAMES[openRoom.gameId]} — {openRoom.title}</p>
           </div>
           <Link to={`/sala/${openRoom.roomId}`} className="bg-white text-green-800 font-black px-5 py-2.5 rounded-xl">Voltar à sala</Link>
           <button
-            onClick={() => closeRoom(openRoom.roomId, openRoom.finished)}
+            onClick={() => closeRoom(openRoom.roomId, openRoom.finished, openRoom.mode === 'event')}
             disabled={busy === openRoom.roomId}
             className="bg-white/15 hover:bg-white/25 font-bold px-4 py-2.5 rounded-xl flex items-center gap-1.5"
           >
@@ -119,7 +121,7 @@ export function HomePage() {
           <button onClick={() => resume(r.roomId)} disabled={!!busy} className="bg-amber-500 hover:bg-amber-400 text-white font-black px-5 py-2.5 rounded-xl">
             Retomar
           </button>
-          <button onClick={() => closeRoom(r.roomId, true)} disabled={!!busy} className="text-amber-800 font-bold px-4 py-2.5 rounded-xl hover:bg-amber-100">
+          <button onClick={() => closeRoom(r.roomId, true, r.mode === 'event')} disabled={!!busy} className="text-amber-800 font-bold px-4 py-2.5 rounded-xl hover:bg-amber-100">
             Terminar
           </button>
         </div>
@@ -156,8 +158,11 @@ export function HomePage() {
           </div>
         </section>
 
-        {/* Oficial */}
-        <OfficialCard />
+        {/* Oficial (clube) e evento nacional: cada um com a sua ativação */}
+        <div className="space-y-5">
+          <OfficialCard />
+          <EventCard />
+        </div>
       </div>
     </div>
   )

@@ -23,6 +23,8 @@ export interface VQSetup {
   questions: Array<Omit<VQQuestion, 'question_order'> & { question_order?: number }>
   /** Modo Oficial: os membros do clube (do pacote oficial). */
   members?: VQMember[]
+  /** Modo Evento: os núcleos participantes (e `members` são os inscritos). */
+  nucleos?: { id: string; nome: string }[]
 }
 
 const iso = (ms: number) => new Date(ms).toISOString()
@@ -187,17 +189,17 @@ const handlers: GameServerModule<VQState>['handlers'] = {
     if (!isControl(actor)) return fail(state, 'Sem permissões')
     const id = (payload as { participantId?: string })?.participantId
     const who = state.participants.find((p) => p.id === id)
-    if (!who || !who.user_id) return fail(state, 'Só se libertam membros do clube.')
+    if (!who || !who.user_id) return fail(state, 'Só se liberta quem escolheu o nome na lista.')
     return ok(
       { ...state, participants: state.participants.map((p) => (p.id === who.id ? { ...p, released: true, player_key: `released-${p.id}-${Date.now()}` } : p)) },
       { reply: { ok: true }, removed: [{ playerId: who.id, reason: 'removed' }] }
     )
   },
 
-  /** "Guardar prémios" (só modo Oficial; o envio ao site é da fase 3). */
+  /** "Guardar prémios" (modo Oficial) ou "Guardar resultados" (modo Evento). */
   'host:saveRewards': (ctx, state, actor) => {
     if (!isControl(actor)) return fail(state, 'Sem permissões')
-    if (ctx.mode !== 'official') return fail(state, 'O modo Comunidade não dá XP nem Gold.')
+    if (ctx.mode === 'community') return fail(state, 'O modo Comunidade não dá XP nem Gold.')
     if (state.session.status !== 'finished') return fail(state, 'O jogo ainda não terminou.')
     if (state.rewards_saved_at) return ok(state, { reply: { ok: false, alreadyAwarded: true } })
     return ok({ ...state, rewards_saved_at: iso(ctx.nowMs) }, { reply: { ok: true }, resultReady: true })
@@ -206,11 +208,11 @@ const handlers: GameServerModule<VQState>['handlers'] = {
   /** Entrar na sala (como o joinSession do site). Só na sala de espera. */
   'system:join': (ctx, state, actor, payload) => {
     if (actor.role !== 'system') return fail(state, 'Sem permissões')
-    const p = (payload ?? {}) as { name?: unknown; userId?: unknown; avatarUrl?: unknown; playerKey?: unknown }
+    const p = (payload ?? {}) as { name?: unknown; userId?: unknown; nucleoId?: unknown; avatarUrl?: unknown; playerKey?: unknown }
 
-    // Modo Oficial: escolheu o nome na lista de membros.
-    const member = ctx.mode === 'official' ? memberOf(state, p.userId) : null
-    if (ctx.mode === 'official' && p.userId !== undefined && p.userId !== null && !member) return fail(state, 'Membro desconhecido.')
+    // Modos Oficial e Evento: escolheu o nome na lista de membros (ou de inscritos).
+    const member = ctx.mode !== 'community' ? memberOf(state, p.userId) : null
+    if (ctx.mode !== 'community' && p.userId !== undefined && p.userId !== null && !member) return fail(state, 'Membro desconhecido.')
     if (member) {
       const existing = state.participants.find((x) => x.user_id === member.id)
       if (existing) {
@@ -245,6 +247,8 @@ const handlers: GameServerModule<VQState>['handlers'] = {
       rewards_recipient_id: null,
       rewards_skipped: false,
       joined_at: iso(ctx.nowMs),
+      // Um convidado pode dizer de que núcleo é, ou não.
+      ...(ctx.mode === 'event' ? { nucleo_id: member ? member.nucleo_id ?? null : state.nucleos?.find((n) => n.id === p.nucleoId)?.id ?? null } : {}),
     }
     return ok(
       { ...state, participants: [...state.participants, participant] },
@@ -333,6 +337,7 @@ const handlers: GameServerModule<VQState>['handlers'] = {
   /** Convidado escolhe o membro que recebe os seus prémios (só modo Oficial). */
   'player:setRecipient': (ctx, state, actor, payload) => {
     if (actor.role !== 'player') return fail(state, 'Sem permissões')
+    if (ctx.mode === 'event') return fail(state, 'Num evento os convidados não doam pontos.')
     if (ctx.mode !== 'official') return fail(state, 'O modo Comunidade não dá prémios.')
     const recipient = memberOf(state, (payload as { recipientId?: string })?.recipientId)
     if (!recipient) return fail(state, 'Escolhe um desbravador da lista.')
@@ -345,6 +350,7 @@ const handlers: GameServerModule<VQState>['handlers'] = {
   /** Convidado dispensa os prémios (só modo Oficial). */
   'player:skipRewards': (ctx, state, actor) => {
     if (actor.role !== 'player') return fail(state, 'Sem permissões')
+    if (ctx.mode === 'event') return fail(state, 'Num evento os convidados não doam pontos.')
     if (ctx.mode !== 'official') return fail(state, 'O modo Comunidade não dá prémios.')
     return ok(
       { ...state, participants: state.participants.map((p) => (p.id === actor.playerId && p.is_guest ? { ...p, rewards_recipient_id: null, rewards_skipped: true } : p)) },
@@ -392,7 +398,8 @@ export const vanaQuestServer: GameServerModule<VQState> = {
       answers: [],
       display: { qrZoomed: false, musicEnabled: true },
       rewards_saved_at: null,
-      members: ctx.mode === 'official' ? (setup as VQSetup).members ?? [] : null,
+      members: ctx.mode !== 'community' ? (setup as VQSetup).members ?? [] : null,
+      ...(ctx.mode === 'event' ? { nucleos: (setup as VQSetup).nucleos ?? [] } : {}),
     }
   },
 
@@ -479,7 +486,13 @@ export const vanaQuestServer: GameServerModule<VQState> = {
             return { id: m.id, nome: m.nome, avatar_url: memberAvatarUrl(m), taken: !!part && !part.released }
           })
         : null,
+      nucleos: view.mode === 'event' && !me ? state.nucleos ?? [] : null,
     } satisfies VQPlayerView
+  },
+
+  roster(state, nucleoId) {
+    const taken = new Set(state.participants.filter((p) => !p.released).map((p) => p.user_id))
+    return state.nucleos ? (state.members ?? []).filter((m) => m.nucleo_id === nucleoId).map((m) => ({ id: m.id, nome: m.nome, taken: taken.has(m.id) })) : []
   },
 
   hasPlayer: (state, playerId) => state.participants.some((p) => p.id === playerId),
@@ -499,6 +512,7 @@ export const vanaQuestServer: GameServerModule<VQState> = {
         guest_name: p.is_guest ? p.display_name : null,
         rewards_recipient_id: p.rewards_recipient_id,
         rewards_skipped: p.rewards_skipped,
+        ...(state.nucleos ? { nome: p.display_name, nucleo_id: p.nucleo_id ?? null } : {}),
       })),
       // O servidor do site recalcula tudo a partir das respostas: os totais da app não contam.
       actions: state.answers.map((a) => ({

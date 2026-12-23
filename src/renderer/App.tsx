@@ -11,6 +11,7 @@ import { PlayPage } from './pages/PlayPage'
 import { ControlPage } from './pages/ControlPage'
 import { QuestEditPage } from '@app/games/vana-quest/ui/LibraryPage'
 import { OfficialPage } from './pages/OfficialPage'
+import { EventPage } from './pages/EventPage'
 import { CampSetupPage } from '@app/games/vana-camp/ui/CampSetup'
 
 /** Menus e apresentação: só na janela da app. Um telemóvel que chegue aqui vai para /play. */
@@ -35,6 +36,7 @@ export function App() {
           <Route path="/conteudo/:kind" element={<ContentPage />} />
           <Route path="/conteudo/vana-quest/:questId" element={<QuestEditPage />} />
           <Route path="/oficial" element={<OfficialPage />} />
+          <Route path="/evento" element={<EventPage />} />
           <Route path="/jogar/vana-camp" element={<CampSetupPage />} />
           <Route path="/definicoes" element={<SettingsPage />} />
           <Route path="/ajuda" element={<HelpPage />} />

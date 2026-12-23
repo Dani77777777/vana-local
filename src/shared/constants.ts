@@ -9,6 +9,9 @@ export const COMMUNITY_BANNER_TEXT = 'Conteúdo criado pelos jogadores — não 
 /** Variante para jogos sem conteúdo editável (VanaCamp). */
 export const COMMUNITY_BANNER_TEXT_NO_CONTENT = 'Jogo não oficial — não conta para o ranking.'
 
+/** Hub nacional: dá os eventos do modo "Evento nacional" (inscritos, VanaQuests) e recebe os jogos deles. */
+export const HUB_URL = 'https://desbravadores-portugal.vercel.app'
+
 /** Repositório das atualizações (GitHub Releases). */
 export const UPDATE_REPO = { owner: 'Dani77777777', repo: 'vana-local' }
 

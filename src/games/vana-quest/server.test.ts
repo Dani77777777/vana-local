@@ -4,12 +4,12 @@ import { vanaQuestServer as M } from './server'
 import { calcPoints, introDurationMs, QUEST_INTRO_MS } from '../../shared/utils/vana-quest'
 import { VANA_QUEST_THEME_IDS } from './theme-ids'
 import { VANA_QUEST_THEMES } from './ui/themes'
-import type { RoomContext, Actor } from '../../shared/types'
+import type { RoomContext, RoomMode, Actor } from '../../shared/types'
 import type { VQPlayerView, VQPresentationView, VQState } from './types'
 
 const T0 = Date.parse('2026-12-18T10:00:00.000Z')
 
-function ctxAt(nowMs: number, mode: 'community' | 'official' = 'community'): RoomContext {
+function ctxAt(nowMs: number, mode: RoomMode = 'community'): RoomContext {
   return { roomId: 'room-1', pin: '123456', mode, nowMs, newId: randomUUID }
 }
 
@@ -343,5 +343,54 @@ describe('VanaQuest no modo Oficial', () => {
     const saved = M.handlers['host:saveRewards'](ctx, s, control, undefined)
     expect(saved.state.rewards_saved_at).toBeTruthy()
     expect((M.handlers['host:saveRewards'](ctx, saved.state, control, undefined).reply as { alreadyAwarded?: boolean }).alreadyAwarded).toBe(true)
+  })
+})
+
+describe('modo Evento', () => {
+  const NUCLEOS = [{ id: 'n1', nome: 'Desbravadores de Braga' }, { id: 'n2', nome: 'Desbravadores de Leiria' }]
+  const ev = (now = T0) => ctxAt(now, 'event')
+  const room = () => M.createRoom(ev(), {
+    quest: { id: 'quest-1', title: 'Quest', description: null, theme: 'normal' }, questions: questions(1), nucleos: NUCLEOS,
+    members: [{ id: 'i1', nome: 'Lara G.', nucleo_id: 'n1' }, { id: 'i2', nome: 'Tomás S.', nucleo_id: 'n2' }],
+  }) as VQState
+  const enter = (state: VQState, payload: unknown) => M.handlers['system:join'](ev(), state, system, payload)
+
+  test('escolhe-se o núcleo e o nome; a lista de inscritos não vai no estado do jogo', () => {
+    let s = room()
+    const before = M.publicState(s, { playerId: '' }, { mode: 'event', nowMs: T0 }) as VQPlayerView
+    expect(before.nucleos).toEqual(NUCLEOS)
+    expect(JSON.stringify(before)).not.toContain('Lara')
+    expect(M.roster!(s, 'n1')).toEqual([{ id: 'i1', nome: 'Lara G.', taken: false }])
+    s = enter(s, { userId: 'i1' }).state
+    expect(M.roster!(s, 'n1')[0].taken).toBe(true)
+    expect(M.roster!(s, 'outro')).toEqual([])
+    expect((enter(s, { userId: 'i1' }).reply as { ok: boolean }).ok).toBe(false)
+    expect(s.participants).toHaveLength(1)
+  })
+
+  test('o convidado pode indicar o núcleo e não doa pontos; o lote leva o nome e o núcleo', () => {
+    let s = room()
+    s = enter(s, { userId: 'i2' }).state
+    s = enter(s, { name: 'Rui', nucleoId: 'n1' }).state
+    s = enter(s, { name: 'Eva', nucleoId: 'inventado' }).state
+    const guest = player(s.participants[1].id)
+    for (const a of ['player:setRecipient', 'player:skipRewards']) {
+      const r = M.handlers[a](ev(), s, guest, { recipientId: 'i2' })
+      expect(r.reply).toMatchObject({ ok: false })
+      expect(r.state).toBe(s)
+    }
+    const batch = M.buildResultBatch(s, { roomId: 'room-1' })
+    expect(batch.participants.map((p) => [p.user_id, p.guest_name, p.nome, p.nucleo_id, p.rewards_recipient_id])).toEqual([
+      ['i2', null, 'Tomás S.', 'n2', null], [null, 'Rui', 'Rui', 'n1', null], [null, 'Eva', 'Eva', null, null],
+    ])
+  })
+
+  test('«Guardar resultados» cria o lote; o lote do clube não ganha campos novos', () => {
+    const s = { ...room(), session: { ...room().session, status: 'finished' as const } }
+    expect(M.handlers['host:saveRewards'](ev(), s, control, undefined).resultReady).toBe(true)
+    const club = M.createRoom(ctxAt(T0, 'official'), { quest: { id: 'q', title: 'Q', description: null, theme: 'normal' }, questions: questions(1), members: [{ id: 'm1', nome: 'Ana' }] }) as VQState
+    const joined = M.handlers['system:join'](ctxAt(T0, 'official'), club, system, { userId: 'm1' }).state
+    expect(Object.keys(M.buildResultBatch(joined, { roomId: 'r' }).participants[0])).toEqual(['local_id', 'user_id', 'guest_name', 'rewards_recipient_id', 'rewards_skipped'])
+    expect(M.roster!(joined, 'n1')).toEqual([])
   })
 })

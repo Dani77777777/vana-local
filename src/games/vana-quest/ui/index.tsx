@@ -15,6 +15,7 @@ import { joinSession } from './actions'
 import { VanaQuestThemeScope } from './themes/VanaQuestThemeScope'
 import { QuestLibraryPage } from './LibraryPage'
 import { MemberPicker } from './MemberPicker'
+import { EventPicker } from './EventPicker'
 import type { VQPlayerView, VQPresentationView } from '../types'
 import { forgetStoredPlayer, readStoredPlayer, writeStoredPlayer } from '@app/renderer/lib/player-storage'
 
@@ -62,6 +63,7 @@ function VQControl() {
         siteUrl={msg.lanBase}
         themeId={view.session.vana_quests.theme}
         community={msg.mode === 'community'}
+        event={msg.mode === 'event'}
         controlActive={msg.controlActive !== false}
       />
     </CommunityFrame>
@@ -81,8 +83,8 @@ function VQPlayer({ pin }: { pin: string }) {
   const forget = () => forgetStoredPlayer(pin)
   const [asGuest, setAsGuest] = useState(false)
 
-  const join = async (name: string, userId: string | null): Promise<string | null> => {
-    const res = await joinSession(pin, name, userId)
+  const join = async (name: string, userId: string | null, nucleoId: string | null = null): Promise<string | null> => {
+    const res = await joinSession(pin, name, userId, nucleoId)
     if ('error' in res) return res.error
     const entry = { sessionId: res.sessionId, participantId: res.participantId, playerKey: res.playerKey }
     writeStoredPlayer(pin, entry)
@@ -99,6 +101,19 @@ function VQPlayer({ pin }: { pin: string }) {
   }
 
   const community = msg.mode === 'community'
+
+  // Modo Evento: escolher o núcleo e depois o nome (ou entrar como convidado).
+  if (!view.me && !joined && view.nucleos) {
+    return (
+      <EventPicker
+        pin={pin}
+        nucleos={view.nucleos}
+        gameStarted={view.session.status !== 'waiting'}
+        onPick={(id) => join('', id)}
+        onGuest={(name, nucleoId) => join(name, null, nucleoId)}
+      />
+    )
+  }
 
   // Modo Oficial: escolher o nome na lista de membros (ou entrar como convidado).
   if (!view.me && !joined && !community && view.members && !asGuest) {
@@ -148,6 +163,7 @@ function VQPlayer({ pin }: { pin: string }) {
           questions={view.questions}
           allMembers={(view.members ?? []).map((m) => ({ id: m.id, full_name: m.nome, section: '', avatar_url: m.avatar_url }))}
           community={community}
+          event={msg.mode === 'event'}
           joinedParticipantId={joined?.participantId ?? null}
           onForget={forget}
         />

@@ -49,9 +49,11 @@ async function main() {
   // Quem abre o site para confirmar o código é o ecrã da app (openExternal em src/renderer/lib/host.ts):
   // o serviço não pode abrir outras apps.
   const common = { db, appVersion, secrets, allowLocalHttp: debug, openExternal: () => {}, onChange }
-  const official = new OfficialMode({ ...common, dataDir, onSynced: () => { queue.sendDue(true).catch(() => {}) } })
+  const activation = { ...common, dataDir, onSynced: () => { queue.sendDue(true).catch(() => {}) } }
+  const official = new OfficialMode(activation)
+  const event = new OfficialMode({ ...activation, kind: 'event' })
   const account = new AccountLink(common)
-  const queue = new ResultsQueue(db, official, { onChange })
+  const queue = new ResultsQueue(db, { official, event }, { onChange })
   const updater = new MobileUpdater(appVersion, onChange)
 
   server = new LocalServer({
@@ -64,6 +66,7 @@ async function main() {
     updaterStatus: () => ({ ...updater.state, roomOpen: server?.rooms.hasOpenRoom() ?? false }),
     checkUpdates: () => updater.check(),
     official,
+    event,
     account,
     queue,
   })
@@ -78,9 +81,13 @@ async function main() {
   console.log(`[mobile] servidor pronto em ${server.lanBase()} (Node ${process.version})`)
 
   // Daqui para baixo é como no PC (src/main/index.ts): sem net, fica tudo como estava.
-  await official.init()
-  official.sync().catch((e) => console.error('[mobile] pacote oficial', e)).finally(() => queue.start())
+  await Promise.all([official.init(), event.init()])
+  Promise.allSettled([official.sync(), event.sync()]).then((r) => {
+    for (const x of r) if (x.status === 'rejected') console.error('[mobile] pacote', x.reason)
+    return queue.start()
+  })
   official.startSyncTimer()
+  event.startSyncTimer()
   refreshClubList(db).catch(() => {})
   account.check().catch((e) => console.error('[mobile] conta', e))
   account.startTimer()

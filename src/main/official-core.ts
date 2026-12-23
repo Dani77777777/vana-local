@@ -22,6 +22,8 @@ export interface SiteInfo {
   versaoMinimaApp: string
   clube: { id: string; nome: string }
   chavePublica: string
+  /** Só o hub nacional o manda: aqui ativam-se eventos, não clubes. */
+  tipo?: string
 }
 
 export interface PacoteQuestion {
@@ -42,7 +44,8 @@ export interface PacoteOficial {
   versao: 1
   apiVersion: number
   clube: { id: string; nome: string; logoDataUrl: string | null }
-  membros: { id: string; nome: string; avatarDataUrl: string | null }[]
+  /** No pacote de um evento: `id` é o da inscrição, e cada pessoa traz a classe e o núcleo. */
+  membros: { id: string; nome: string; avatarDataUrl: string | null; classe?: string; nucleoId?: string }[]
   jogosAtivos: string[]
   definicoes: Record<string, unknown>
   conteudo: {
@@ -52,6 +55,9 @@ export interface PacoteOficial {
     'vana-sketch': unknown[]
     'vana-words': string[]
   }
+  /** Só no pacote de um evento nacional. */
+  evento?: { id: string; nome: string; inicio: string; fim: string }
+  nucleos?: { id: string; nome: string }[]
   epoca: { inicio: string | null; proximoReset: string | null }
   ativacao: { dispositivoId: string; coordenadorId: string | null; coordenadorNome: string | null; emitidoEm: string; expiraEm: string }
   geradoEm: string

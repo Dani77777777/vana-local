@@ -75,7 +75,7 @@ export async function leaveSession(_participantId: string, _sessionId: string): 
   return { ok: false }
 }
 
-/** "Guardar prémios" (modo Oficial). */
+/** "Guardar prémios" (modo Oficial) ou "Guardar resultados" (modo Evento). */
 export async function awardSessionPoints(_sessionId: string): Promise<{ ok: boolean; alreadyAwarded?: boolean; error?: string }> {
   const res = await room().action('host:saveRewards')
   const reply = res.reply as { alreadyAwarded?: boolean } | undefined
@@ -113,10 +113,12 @@ export async function joinSession(
   _pin: string,
   guestName: string | null,
   /** Modo Oficial: o membro escolhido na lista "Quem és tu?". */
-  userId: string | null = null
+  userId: string | null = null,
+  /** Modo Evento: o núcleo que o convidado indicou. */
+  nucleoId: string | null = null
 ): Promise<{ participantId: string; sessionId: string; playerKey: string } | { error: string }> {
   try {
-    const res = (await room().emit('play:join', { name: guestName, userId })) as { ok: boolean; error?: string; reply?: { participantId: string; sessionId: string; playerKey: string } }
+    const res = (await room().emit('play:join', { name: guestName, userId, nucleoId })) as { ok: boolean; error?: string; reply?: { participantId: string; sessionId: string; playerKey: string } }
     if (!res.ok || !res.reply) return { error: res.error || 'Erro ao entrar na sessão.' }
     return res.reply
   } catch {

@@ -22,7 +22,7 @@ import { RoomManager, type SocketData } from './rooms'
 import { isLoopback, listInterfaces, pickAddress } from './network'
 import type { GameId } from '../shared/constants'
 import { GAME_IDS } from '../shared/constants'
-import type { SocketAuth } from '../shared/types'
+import type { ActivatedMode, SocketAuth } from '../shared/types'
 import type { OfficialMode } from './official'
 import type { AccountLink } from './account'
 import type { ResultsQueue } from './results-queue'
@@ -44,6 +44,8 @@ export interface ServerOptions {
   checkUpdates?: () => Promise<void>
   /** Modo Oficial (ativação, PIN, pacote). */
   official: OfficialMode
+  /** Modo Evento: ativação à parte, no hub nacional. */
+  event: OfficialMode
   /** Conta do membro ligada a este PC (só identifica; não dá modo Oficial nem pontos). */
   account: AccountLink
   /** Fila dos resultados dos jogos oficiais (fase 3). */
@@ -87,8 +89,8 @@ export class LocalServer {
     this.rooms = new RoomManager(opts.db, this.io, () => this.lanBase())
     this.rooms.onRoomsChanged = () => this.notifyHosts()
     // "Guardar prémios" num jogo oficial → lote assinado na fila de envio.
-    this.rooms.onResult = (info, batch) => {
-      opts.queue.enqueue(batch, info.title).catch((e) => console.error('[server] lote de resultados', e))
+    this.rooms.onResult = (info, batch, mode) => {
+      opts.queue.enqueue(batch, info.title, mode).catch((e) => console.error('[server] lote de resultados', e))
     }
     this.routes()
     this.sockets()
@@ -96,9 +98,17 @@ export class LocalServer {
 
   // ── Rede ─────────────────────────────────────────────────────────────
 
+  /**
+   * Fica guardado uns segundos: vai em cada mensagem para cada telemóvel, e perguntar as placas de
+   * rede ao Windows demora ~8 ms com o servidor parado (com 50 telemóveis, 0,4 s por resposta).
+   */
   get address(): string {
-    return pickAddress(getSetting<string | null>(this.opts.db, 'lanAddress', null))
+    if (!this.cachedAddress || Date.now() > this.cachedAddress.until) {
+      this.cachedAddress = { value: pickAddress(getSetting<string | null>(this.opts.db, 'lanAddress', null)), until: Date.now() + 5000 }
+    }
+    return this.cachedAddress.value
   }
+  private cachedAddress: { value: string; until: number } | null = null
 
   lanBase() {
     return `http://${this.address}:${this.port}`
@@ -198,6 +208,12 @@ export class LocalServer {
       res.json({ exists: true, roomId: info.roomId, gameId: info.gameId, mode: info.mode, title: info.title, finished: info.finished })
     })
 
+    // Modo Evento: os inscritos do núcleo escolhido (não vão no estado do jogo, que segue a cada mudança).
+    app.get('/api/play/roster', (req, res) => {
+      const room = this.rooms.getByPin(String(req.query.pin ?? ''))
+      res.set('Cache-Control', 'no-store').json(room?.module.roster?.(room.state, String(req.query.nucleo ?? '')) ?? [])
+    })
+
     const wrap = (fn: (req: Request, res: Response) => unknown) => (req: Request, res: Response) => {
       try {
         const out = fn(req, res)
@@ -219,7 +235,8 @@ export class LocalServer {
       recoverable: this.rooms.recoverable(),
       firewallExplained: getSetting(db, 'firewallExplained', false),
       updater: this.opts.updaterStatus(),
-      official: { ...this.opts.official.publicStatus(), results: this.opts.queue.status() },
+      official: { ...this.opts.official.publicStatus(), results: this.opts.queue.status('official') },
+      event: { ...this.opts.event.publicStatus(), results: this.opts.queue.status('event') },
       account: this.opts.account.publicStatus(),
     })))
 
@@ -227,6 +244,7 @@ export class LocalServer {
       const address = req.body?.address
       if (address !== null && !listInterfaces().some((i) => i.address === address)) throw new Error('Placa de rede não encontrada')
       setSetting(db, 'lanAddress', address)
+      this.cachedAddress = null
       for (const info of this.rooms.openRooms()) {
         const room = this.rooms.get(info.roomId)
         if (room) this.rooms.broadcast(room)
@@ -273,18 +291,12 @@ export class LocalServer {
     app.delete('/api/host/words/:id', wrap((req) => c.deleteWord(String(req.params.id))))
     app.post('/api/host/words/export', wrap(() => c.exportWords()))
 
-    // Modo Oficial
-    const off = this.opts.official
     const wrapAsync = (fn: (req: Request) => Promise<unknown>) => (req: Request, res: Response) => {
       fn(req).then(
         (out) => { if (!res.headersSent) res.json(out ?? { ok: true }) },
         (e) => { if (!res.headersSent) res.status(400).json({ error: e instanceof Error ? e.message : 'Erro' }) },
       )
     }
-    const officialStatus = () => ({ ...off.publicStatus(), results: this.opts.queue.status() })
-    app.get('/api/host/official', wrap(() => officialStatus()))
-    app.post('/api/host/official/send-results', wrapAsync(async () => { await this.opts.queue.sendDue(true); return officialStatus() }))
-    app.post('/api/host/official/results/:id/dismiss', wrap((req) => { this.opts.queue.dismiss(String(req.params.id)); return officialStatus() }))
     app.get('/api/host/clubs', wrap(() => getSetting(db, 'clubes', embeddedClubs)))
     app.post('/api/host/updates/check', wrapAsync(async () => { await this.opts.checkUpdates?.() }))
     // Conta ligada a este PC
@@ -307,29 +319,33 @@ export class LocalServer {
       const file = { formato: 'vana-local', versao: 1, tipo: 'quests', conteudo: [{ title: quest.title, description: quest.description, theme: quest.theme, questions: quest.questions }] }
       return c.importFile(JSON.stringify(file))
     }))
-    app.post('/api/host/official/activate', wrapAsync((req) => off.startActivation(req.body?.site, req.body?.deviceName)))
-    app.post('/api/host/official/cancel', wrap(() => { off.cancelActivation(); return off.publicStatus() }))
-    app.post('/api/host/official/pin', wrap((req) => { off.setPin(req.body?.pin); return off.publicStatus() }))
-    app.post('/api/host/official/unlock', wrap((req) => ({ ok: off.unlock(req.body?.pin), status: off.publicStatus() })))
-    app.post('/api/host/official/lock', wrap(() => { off.lock(); return off.publicStatus() }))
-    app.post('/api/host/official/sync', wrapAsync(async () => { await off.sync(); return off.publicStatus() }))
-    app.post('/api/host/official/terminate', wrap(() => {
-      if (this.rooms.openRooms().some((r) => r.mode === 'official')) throw new Error('Fecha a sala oficial antes de terminar a ativação.')
-      off.terminate()
-      return off.publicStatus()
-    }))
-    // Conteúdo oficial: só com o PIN local (as quests trazem as respostas certas).
-    app.get('/api/host/official/quests', wrap(() => {
-      const pack = off.package()
-      if (!pack) throw new Error(`O modo Oficial não está disponível neste ${HOST_DEVICE}.`)
-      if (!off.isUnlocked()) throw new Error('Escreve o PIN local.')
-      return pack.conteudo['vana-quest']
-    }))
+    // Modos Oficial (site do clube) e Evento (hub nacional): as mesmas rotas, cada um com a sua ativação.
+    for (const mode of ['official', 'event'] as const) {
+      const off = this.opts[mode]
+      const base = `/api/host/${mode}`
+      const fullStatus = () => ({ ...off.publicStatus(), results: this.opts.queue.status(mode) })
+      app.get(base, wrap(() => fullStatus()))
+      app.post(`${base}/send-results`, wrapAsync(async () => { await this.opts.queue.sendDue(true); return fullStatus() }))
+      app.post(`${base}/results/:id/dismiss`, wrap((req) => { this.opts.queue.dismiss(String(req.params.id)); return fullStatus() }))
+      app.post(`${base}/activate`, wrapAsync((req) => off.startActivation(req.body?.site, req.body?.deviceName)))
+      app.post(`${base}/cancel`, wrap(() => { off.cancelActivation(); return off.publicStatus() }))
+      app.post(`${base}/pin`, wrap((req) => { off.setPin(req.body?.pin); return off.publicStatus() }))
+      app.post(`${base}/unlock`, wrap((req) => ({ ok: off.unlock(req.body?.pin), status: off.publicStatus() })))
+      app.post(`${base}/lock`, wrap(() => { off.lock(); return off.publicStatus() }))
+      app.post(`${base}/sync`, wrapAsync(async () => { await off.sync(); return off.publicStatus() }))
+      app.post(`${base}/terminate`, wrap(() => {
+        if (this.rooms.openRooms().some((r) => r.mode === mode)) throw new Error(`Fecha a sala ${mode === 'event' ? 'do evento' : 'oficial'} antes de terminar a ativação.`)
+        // Sem a ativação já não se conseguia assinar os resultados desse jogo.
+        if (mode === 'event' && this.rooms.recoverable().some((r) => r.mode === 'event')) throw new Error('Há um jogo do evento por retomar. Retoma-o ou termina-o primeiro.')
+        off.terminate()
+        return off.publicStatus()
+      }))
+      // Só com o PIN local (as quests trazem as respostas certas).
+      app.get(`${base}/quests`, wrap(() => this.unlockedPackage(mode, 'Escreve o PIN local.').conteudo['vana-quest']))
+    }
     // VanaEspada oficial: só quantos versículos com excerto há por dificuldade (para escolher as rondas).
     app.get('/api/host/official/verse-counts', wrap(() => {
-      const pack = off.package()
-      if (!pack) throw new Error(`O modo Oficial não está disponível neste ${HOST_DEVICE}.`)
-      if (!off.isUnlocked()) throw new Error('Escreve o PIN local.')
+      const pack = this.unlockedPackage('official', 'Escreve o PIN local.')
       const usable = (Array.isArray(pack.conteudo['vana-espada']) ? pack.conteudo['vana-espada'] : []).filter((v) => (v.excerpt ?? '').trim().length > 0)
       const by = (d: string) => usable.filter((v) => v.difficulty === d).length
       return { any: usable.length, easy: by('easy'), medium: by('medium'), hard: by('hard') }
@@ -343,19 +359,19 @@ export class LocalServer {
       if (gameId === 'vana-words') return this.createWordsRoom(req.body)
       if (gameId === 'vana-camp') return this.createCampRoom(req.body)
       if (gameId === 'vana-espada') return this.createEspadaRoom(req.body)
-      if (req.body?.mode === 'official') {
-        // Modo Oficial: só com o PC ativado, o pacote válido e o PIN local escrito.
-        const official = this.opts.official
-        const pack = official.package()
-        if (!pack) throw new Error(`O modo Oficial não está disponível neste ${HOST_DEVICE}.`)
-        if (!official.isUnlocked()) throw new Error('Escreve o PIN local para iniciar um jogo oficial.')
-        if (!pack.jogosAtivos.includes(gameId)) throw new Error('Este jogo está desligado no site do clube.')
+      const mode = req.body?.mode
+      if (mode === 'official' || mode === 'event') {
+        // Só com o PC ativado, o pacote válido e o PIN local escrito.
+        const event = mode === 'event'
+        const pack = this.unlockedPackage(mode, `Escreve o PIN local para iniciar um jogo ${event ? 'do evento' : 'oficial'}.`)
+        if (!pack.jogosAtivos.includes(gameId)) throw new Error(`Este jogo está desligado no ${event ? 'hub nacional' : 'site do clube'}.`)
         const quest = pack.conteudo['vana-quest'].find((q) => q.id === String(req.body?.contentId ?? ''))
-        if (!quest || quest.questions.length === 0) throw new Error('Quest oficial não encontrada.')
-        return this.rooms.create('vana-quest', 'official', {
+        if (!quest || quest.questions.length === 0) throw new Error(`Quest ${event ? 'do evento' : 'oficial'} não encontrada.`)
+        return this.rooms.create('vana-quest', mode, {
           quest: { id: quest.id, title: quest.title, description: quest.description, theme: quest.theme },
           questions: quest.questions,
-          members: pack.membros.map((m) => ({ id: m.id, nome: m.nome, hasAvatar: !!m.avatarDataUrl })),
+          members: pack.membros.map((m) => ({ id: m.id, nome: m.nome, hasAvatar: !!m.avatarDataUrl, ...(event ? { nucleo_id: m.nucleoId ?? null } : {}) })),
+          nucleos: event ? pack.nucleos ?? [] : undefined,
         })
       }
       if (req.body?.mode !== 'community') throw new Error('Modo desconhecido.')
@@ -383,6 +399,15 @@ export class LocalServer {
         else res.status(500).send('Interface em falta. Corre "npm run build:renderer".')
       })
     }
+  }
+
+  /** O pacote do modo, se o PC estiver ativado e o PIN local escrito (`pinError` = o que dizer se não estiver). */
+  private unlockedPackage(mode: ActivatedMode, pinError: string) {
+    const off = this.opts[mode]
+    const pack = off.package()
+    if (!pack) throw new Error(`O modo ${mode === 'event' ? 'Evento' : 'Oficial'} não está disponível neste ${HOST_DEVICE}.`)
+    if (!off.isUnlocked()) throw new Error(pinError)
+    return pack
   }
 
   /** VanaCamp: sem conteúdo — só as opções da partida (e, no modo Oficial, os membros). */
@@ -547,14 +572,14 @@ export class LocalServer {
       })
 
       // Jogador entra na sala de espera (escreve o nome).
-      s.on('play:join', (payload: { name?: string; userId?: string | null }, ack?: (r: unknown) => void) => {
+      s.on('play:join', (payload: { name?: string; userId?: string | null; nucleoId?: string | null }, ack?: (r: unknown) => void) => {
         const reply = (r: unknown) => { if (typeof ack === 'function') ack(r) }
         const room = data.roomId ? this.rooms.get(data.roomId) : undefined
         if (data.role !== 'player' || !room) return reply({ ok: false, error: 'PIN inválido ou sessão não encontrada.' })
         if (data.participantId) {
           return reply({ ok: true, reply: { participantId: data.participantId, sessionId: room.id } })
         }
-        const res = this.rooms.dispatch(room.id, { role: 'system' }, 'system:join', { name: payload?.name, userId: payload?.userId ?? null })
+        const res = this.rooms.dispatch(room.id, { role: 'system' }, 'system:join', { name: payload?.name, userId: payload?.userId ?? null, nucleoId: payload?.nucleoId ?? null })
         const r = res.reply as { participantId?: string; playerKey?: string } | undefined
         if (res.ok && r?.participantId) {
           data.participantId = r.participantId

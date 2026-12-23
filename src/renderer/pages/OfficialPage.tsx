@@ -22,6 +22,8 @@ export interface OfficialStatus {
   unlocked: boolean
   pinLockedForMs: number
   jogosAtivos?: string[]
+  /** Modo Evento: o evento para que o PC foi ativado. */
+  evento?: { id: string; nome: string; inicio: string; fim: string } | null
   /** Fila dos resultados dos jogos oficiais (fase 3). */
   results?: {
     pending: number
@@ -32,8 +34,12 @@ export interface OfficialStatus {
   }
 }
 
+/** Estas peças servem os dois modos ativados: Oficial (site do clube) e Evento (hub nacional, EventPage.tsx). */
+export type Base = '/official' | '/event'
+
 /** "3 jogos por enviar ao clube" · Enviar agora · rejeitados com o motivo. */
-function ResultsBox({ o, onChanged }: { o: OfficialStatus; onChanged: () => void }) {
+export function ResultsBox({ o, onChanged, base = '/official' }: { o: OfficialStatus; onChanged: () => void; base?: Base }) {
+  const dest = base === '/event' ? 'hub' : 'clube'
   const r = o.results
   const [busy, setBusy] = useState(false)
   if (!r || (r.pending === 0 && r.rejected.length === 0)) return null
@@ -42,15 +48,15 @@ function ResultsBox({ o, onChanged }: { o: OfficialStatus; onChanged: () => void
       {r.pending > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           <p className="text-sm font-bold text-gray-900 flex-1">
-            {r.pending} jogo{r.pending !== 1 ? 's' : ''} por enviar ao clube
+            {r.pending} jogo{r.pending !== 1 ? 's' : ''} por enviar ao {dest}
           </p>
           <button
             disabled={busy || r.sending}
             onClick={async () => {
               setBusy(true)
               try {
-                const s = await hostApi<OfficialStatus>('POST', '/official/send-results')
-                if (s.results?.pending === 0) toast.success('Pontos enviados ao clube.')
+                const s = await hostApi<OfficialStatus>('POST', `${base}/send-results`)
+                if (s.results?.pending === 0) toast.success(base === '/event' ? 'Jogos enviados ao hub.' : 'Pontos enviados ao clube.')
                 else toast.message(s.results?.lastError ?? 'Ainda há jogos por enviar.')
                 onChanged()
               } catch (e) { toast.error(errMsg(e)) } finally { setBusy(false) }
@@ -60,7 +66,7 @@ function ResultsBox({ o, onChanged }: { o: OfficialStatus; onChanged: () => void
             {busy || r.sending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />} Enviar agora
           </button>
           {r.needsUpdate
-            ? <p className="w-full text-xs text-amber-700 font-semibold">Atualiza a app para enviar os pontos. Os jogos ficam guardados.</p>
+            ? <p className="w-full text-xs text-amber-700 font-semibold">Atualiza a app para enviar os jogos. Eles ficam guardados.</p>
             : r.lastError && <p className="w-full text-xs text-gray-500">{r.lastError} Tenta outra vez sozinho.</p>}
         </div>
       )}
@@ -68,19 +74,19 @@ function ResultsBox({ o, onChanged }: { o: OfficialStatus; onChanged: () => void
         <div key={x.id} className="text-xs bg-red-50 border border-red-100 rounded-xl p-2.5 flex items-start gap-2">
           <AlertTriangle className="w-4 h-4 text-red-600 flex-shrink-0" />
           <div className="flex-1">
-            <p className="font-semibold text-red-800">{x.title} ({fmt(x.played_at)}) — o site recusou os pontos</p>
+            <p className="font-semibold text-red-800">{x.title} ({fmt(x.played_at)}) — o {base === '/event' ? 'hub recusou o jogo' : 'site recusou os pontos'}</p>
             <p className="text-red-700">{x.reason}</p>
           </div>
-          <button onClick={async () => { await hostApi('POST', `/official/results/${x.id}/dismiss`).catch(() => {}); onChanged() }} className="text-red-700 underline">Ocultar</button>
+          <button onClick={async () => { await hostApi('POST', `${base}/results/${x.id}/dismiss`).catch(() => {}); onChanged() }} className="text-red-700 underline">Ocultar</button>
         </div>
       ))}
     </div>
   )
 }
 
-const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short' }) : '—')
+export const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short' }) : '—')
 
-function errMsg(e: unknown) {
+export function errMsg(e: unknown) {
   return e instanceof Error ? e.message : 'Erro'
 }
 
@@ -99,21 +105,21 @@ function PinInput({ value, onChange, autoFocus }: { value: string; onChange: (v:
   )
 }
 
-function ChoosePin({ onDone }: { onDone: () => void }) {
+export function ChoosePin({ onDone, base = '/official' }: { onDone: () => void; base?: Base }) {
   const [pin, setPin] = useState('')
   const [again, setAgain] = useState('')
   const [busy, setBusy] = useState(false)
   return (
     <div className="space-y-3">
       <p className="font-bold text-gray-900">Escolhe o PIN local</p>
-      <p className="text-sm text-gray-600">4 a 6 algarismos. Serve para iniciar jogos oficiais e para ver as quests oficiais neste {HOST_DEVICE}. Não é a palavra-passe da conta e nunca sai do {HOST_DEVICE}.</p>
+      <p className="text-sm text-gray-600">4 a 6 algarismos. Serve para iniciar jogos {base === '/event' ? 'do evento e para ver as perguntas' : 'oficiais e para ver as quests oficiais'} neste {HOST_DEVICE}. Não é a palavra-passe da conta e nunca sai do {HOST_DEVICE}.</p>
       <PinInput value={pin} onChange={setPin} autoFocus />
       <PinInput value={again} onChange={setAgain} />
       <button
         disabled={busy || pin.length < 4 || pin !== again}
         onClick={async () => {
           setBusy(true)
-          try { await hostApi('POST', '/official/pin', { pin }); toast.success('Modo Oficial pronto.'); onDone() } catch (e) { toast.error(errMsg(e)) } finally { setBusy(false) }
+          try { await hostApi('POST', `${base}/pin`, { pin }); toast.success(base === '/event' ? 'Evento pronto a jogar.' : 'Modo Oficial pronto.'); onDone() } catch (e) { toast.error(errMsg(e)) } finally { setBusy(false) }
         }}
         className="w-full bg-blue-700 text-white font-bold py-3 rounded-2xl disabled:opacity-50"
       >
@@ -291,20 +297,20 @@ export function OfficialCard() {
 }
 
 /** Pede o PIN local antes de mostrar o conteúdo oficial. */
-function PinGate({ status, onUnlocked }: { status: OfficialStatus; onUnlocked: () => void }) {
+export function PinGate({ status, onUnlocked, base = '/official' }: { status: OfficialStatus; onUnlocked: () => void; base?: Base }) {
   const [pin, setPin] = useState('')
   const [busy, setBusy] = useState(false)
   return (
     <div className="max-w-sm mx-auto bg-white rounded-3xl border p-7 space-y-4 text-center">
       <Lock className="w-10 h-10 text-blue-700 mx-auto" />
       <h1 className="text-xl font-black text-gray-900">PIN local</h1>
-      <p className="text-sm text-gray-600">As quests oficiais trazem as respostas certas. Escreve o PIN que o coordenador escolheu neste {HOST_DEVICE}.</p>
+      <p className="text-sm text-gray-600">{base === '/event' ? `Os VanaQuests trazem as respostas certas. Escreve o PIN escolhido para o evento neste ${HOST_DEVICE}.` : `As quests oficiais trazem as respostas certas. Escreve o PIN que o coordenador escolheu neste ${HOST_DEVICE}.`}</p>
       <form
         onSubmit={async (e) => {
           e.preventDefault()
           setBusy(true)
           try {
-            const r = await hostApi<{ ok: boolean }>('POST', '/official/unlock', { pin })
+            const r = await hostApi<{ ok: boolean }>('POST', `${base}/unlock`, { pin })
             if (r.ok) onUnlocked()
             else { toast.error('PIN errado.'); setPin('') }
           } catch (err) { toast.error(errMsg(err)) } finally { setBusy(false) }
@@ -320,12 +326,41 @@ function PinGate({ status, onUnlocked }: { status: OfficialStatus; onUnlocked: (
   )
 }
 
-interface OfficialQuest {
+export interface OfficialQuest {
   id: string
   title: string
   description: string | null
   theme: string
   questions: { id: string; question_text: string; correct_option: string; option_a: string; option_b: string; option_c: string; option_d: string; time_seconds: number; points_multiplier: number }[]
+}
+
+/** Uma quest da lista: ver as perguntas e começar o jogo. */
+export function QuestRow({ q, busy, onStart }: { q: OfficialQuest; busy: boolean; onStart: () => void }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="bg-white rounded-2xl border shadow-sm">
+      <div className="flex items-center gap-3 p-4">
+        <button onClick={() => setOpen(!open)} className="p-1 rounded-lg hover:bg-gray-100" aria-label="Ver perguntas">
+          {open ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+        </button>
+        <div className="flex-1 min-w-0">
+          <p className="font-semibold text-gray-900 truncate">{q.theme === 'natal' ? '🎄 ' : ''}{q.title}</p>
+          <p className="text-xs text-gray-500">{q.questions.length} pergunta{q.questions.length !== 1 ? 's' : ''}</p>
+        </div>
+        <button onClick={onStart} disabled={busy} className="flex items-center gap-1.5 bg-blue-700 text-white text-sm font-bold px-4 py-2 rounded-xl disabled:opacity-50">
+          <Play className="w-4 h-4" /> Começar
+        </button>
+      </div>
+      {open && (
+        <ol className="border-t px-6 py-3 space-y-1.5 text-sm text-gray-700 list-decimal list-inside">
+          {q.questions.map((x) => {
+            const opts: Record<string, string> = { A: x.option_a, B: x.option_b, C: x.option_c, D: x.option_d }
+            return <li key={x.id}>{x.question_text} <span className="text-green-700 font-semibold">→ {opts[x.correct_option]}</span>{x.points_multiplier > 1 && <span className="text-amber-600"> ×{x.points_multiplier}</span>}</li>
+          })}
+        </ol>
+      )}
+    </div>
+  )
 }
 
 /** /oficial — quests do clube (só com o PIN) e começar um jogo oficial. */
@@ -335,7 +370,6 @@ export function OfficialPage() {
   const navigate = useNavigate()
   const [quests, setQuests] = useState<OfficialQuest[] | null>(null)
   const [espadaCounts, setEspadaCounts] = useState<Record<'any' | 'easy' | 'medium' | 'hard', number> | null>(null)
-  const [open, setOpen] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
 
   const load = useCallback(() => {
@@ -388,30 +422,7 @@ export function OfficialPage() {
         <p className="text-gray-500 bg-white rounded-2xl border p-6 text-center">O clube ainda não tem quests com perguntas.</p>
       ) : (
         <div className="space-y-2">
-          {quests.map((q) => (
-            <div key={q.id} className="bg-white rounded-2xl border shadow-sm">
-              <div className="flex items-center gap-3 p-4">
-                <button onClick={() => setOpen(open === q.id ? null : q.id)} className="p-1 rounded-lg hover:bg-gray-100" aria-label="Ver perguntas">
-                  {open === q.id ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
-                </button>
-                <div className="flex-1 min-w-0">
-                  <p className="font-semibold text-gray-900 truncate">{q.theme === 'natal' ? '🎄 ' : ''}{q.title}</p>
-                  <p className="text-xs text-gray-500">{q.questions.length} pergunta{q.questions.length !== 1 ? 's' : ''}</p>
-                </div>
-                <button onClick={() => start(q)} disabled={!!busy} className="flex items-center gap-1.5 bg-blue-700 text-white text-sm font-bold px-4 py-2 rounded-xl disabled:opacity-50">
-                  <Play className="w-4 h-4" /> Começar
-                </button>
-              </div>
-              {open === q.id && (
-                <ol className="border-t px-6 py-3 space-y-1.5 text-sm text-gray-700 list-decimal list-inside">
-                  {q.questions.map((x) => {
-                    const opts: Record<string, string> = { A: x.option_a, B: x.option_b, C: x.option_c, D: x.option_d }
-                    return <li key={x.id}>{x.question_text} <span className="text-green-700 font-semibold">→ {opts[x.correct_option]}</span>{x.points_multiplier > 1 && <span className="text-amber-600"> ×{x.points_multiplier}</span>}</li>
-                  })}
-                </ol>
-              )}
-            </div>
-          ))}
+          {quests.map((q) => <QuestRow key={q.id} q={q} busy={!!busy} onStart={() => start(q)} />)}
         </div>
       )}
 

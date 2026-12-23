@@ -81,6 +81,10 @@ const MIGRATIONS: string[] = [
     created_at TEXT NOT NULL
   );
   `,
+  // v5 — modo Evento: a fila guarda também os jogos dos eventos nacionais (enviados ao hub)
+  `
+  ALTER TABLE results_queue ADD COLUMN mode TEXT NOT NULL DEFAULT 'official';
+  `,
 ]
 
 export function openDatabase(file: string): DB {

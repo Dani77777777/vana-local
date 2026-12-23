@@ -12,7 +12,7 @@
  * o tempo acaba; aqui o servidor é o único relógio e faz isso sozinho (onTick). Os
  * pedidos dos ecrãs continuam a funcionar (são condicionais e idempotentes).
  */
-import type { GameServerModule, HandlerResult, RoomContext, Viewer, Actor, ResultBatch } from '../../shared/types'
+import type { GameServerModule, HandlerResult, RoomContext, Viewer, Actor, ResultBatch, RoomMode } from '../../shared/types'
 import { getBook, isValidChapter } from '../../shared/utils/bible-books'
 import { DEFAULT_LOCATE_SECONDS, isValidVerse, pickRounds, scoreLocate } from '../../shared/utils/vana-espada'
 import { shortDisplayName } from '../../shared/utils/display-name'
@@ -442,7 +442,7 @@ export interface VEView {
   rewards_saved_at: string | null
 }
 
-export function viewFor(s: VEState, viewer: Viewer, mode: 'community' | 'official'): VEView {
+export function viewFor(s: VEState, viewer: Viewer, mode: RoomMode): VEView {
   const host = viewer === 'control'
   const meId = typeof viewer === 'object' ? viewer.playerId : null
   const me = meId ? s.players.find((p) => p.id === meId) ?? null : null

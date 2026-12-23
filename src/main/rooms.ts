@@ -7,13 +7,20 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import type { Server, Socket } from 'socket.io'
 import type { DB } from './db'
 import type { GameId } from '../shared/constants'
-import type { Actor, GameServerModule, ResultBatch, RoomContext, RoomInfo, RoomMode, RoomStateMessage, Viewer } from '../shared/types'
+import type { ActivatedMode, Actor, GameServerModule, ResultBatch, RoomContext, RoomInfo, RoomMode, RoomStateMessage, Viewer } from '../shared/types'
 import { SERVER_MODULES } from '../games/registry.server'
 import { generatePin } from '../shared/utils/pin'
 
 /** Tolerância antes de remover quem saiu da sala de espera (refresh / quebra curta de rede). */
 const LEAVE_GRACE_MS = 15_000
 const TICK_MS = 200
+/**
+ * Numa sala com muitos ecrãs, o que os jogadores fazem junta-se em blocos de 100 ms antes de se
+ * gravar e reenviar a todos: com 200 telemóveis a responder ao mesmo tempo, um envio por resposta
+ * eram 40 000 mensagens por pergunta. O anfitrião e o relógio continuam a ser imediatos.
+ */
+const BIG_ROOM = 40
+const BATCH_MS = 100
 
 export interface SocketData {
   role: 'host' | 'presentation' | 'control' | 'player'
@@ -35,6 +42,8 @@ interface Room {
   /** participantId → sockets ligados (presença). */
   presence: Map<string, Set<string>>
   leaveTimers: Map<string, ReturnType<typeof setTimeout>>
+  /** Há mudanças por gravar e enviar (salas grandes). */
+  batch: ReturnType<typeof setTimeout> | null
 }
 
 interface RoomRow {
@@ -66,8 +75,8 @@ export class RoomManager {
   private tickTimer: ReturnType<typeof setInterval> | null = null
   /** Avisa os menus do PC (ex.: o botão de atualizar fica desativado com uma sala aberta). */
   onRoomsChanged: () => void = () => {}
-  /** Modo Oficial: um jogo terminou com "Guardar prémios" → lote para a fila de envio. */
-  onResult: (room: RoomInfo, batch: ResultBatch) => void = () => {}
+  /** Modos Oficial e Evento: o anfitrião guardou os resultados → lote para a fila de envio. */
+  onResult: (room: RoomInfo, batch: ResultBatch, mode: ActivatedMode) => void = () => {}
 
   constructor(private db: DB, private io: Server, private lanBase: () => string) {
     this.tickTimer = setInterval(() => this.tick(), TICK_MS)
@@ -75,7 +84,10 @@ export class RoomManager {
 
   dispose() {
     if (this.tickTimer) clearInterval(this.tickTimer)
-    for (const r of this.rooms.values()) r.leaveTimers.forEach((t) => clearTimeout(t))
+    for (const r of this.rooms.values()) {
+      r.leaveTimers.forEach((t) => clearTimeout(t))
+      if (r.batch) this.publish(r)
+    }
   }
 
   private ctx(room: Pick<Room, 'id' | 'pin' | 'mode'>): RoomContext {
@@ -127,6 +139,7 @@ export class RoomManager {
       activeControl: null,
       presence: new Map(),
       leaveTimers: new Map(),
+      batch: null,
     }
     room.state = module.createRoom(this.ctx(room), setup)
     this.rooms.set(id, room)
@@ -149,6 +162,7 @@ export class RoomManager {
       return
     }
     room.leaveTimers.forEach((t) => clearTimeout(t))
+    if (room.batch) clearTimeout(room.batch)
     this.persist(room, 'closed')
     this.rooms.delete(roomId)
     this.io.to(channel(roomId)).emit('room:closed')
@@ -194,7 +208,7 @@ export class RoomManager {
     const room: Room = {
       id: r.id, gameId: r.game_id, mode: r.mode, pin: r.pin, controlToken: r.control_token,
       module, state: JSON.parse(r.state), createdAt: r.created_at,
-      activeControl: null, presence: new Map(), leaveTimers: new Map(),
+      activeControl: null, presence: new Map(), leaveTimers: new Map(), batch: null,
     }
     // O PIN pode ter sido reutilizado entretanto — nesta app só há uma sala aberta, por isso não.
     room.state = module.onResume ? module.onResume(this.ctx(room), room.state) : room.state
@@ -213,6 +227,14 @@ export class RoomManager {
     `).run(room.id, room.gameId, room.mode, room.pin, room.controlToken, JSON.stringify(room.state), status, room.createdAt, now)
   }
 
+  /** Grava o estado e mostra-o a todos os ecrãs. */
+  private publish(room: Room) {
+    if (room.batch) clearTimeout(room.batch)
+    room.batch = null
+    this.persist(room, 'open')
+    this.broadcast(room)
+  }
+
   // ── Ações e relógio ──────────────────────────────────────────────────
 
   dispatch(roomId: string, actor: Actor, type: string, payload: unknown): { ok: boolean; reply?: unknown; error?: string } {
@@ -224,14 +246,15 @@ export class RoomManager {
     if (res.state !== room.state) {
       const wasFinished = room.module.isFinished(room.state)
       room.state = res.state
-      this.persist(room, 'open')
-      this.broadcast(room)
+      const many = (this.io.sockets.adapter.rooms.get(channel(room.id))?.size ?? 0) > BIG_ROOM
+      if (many && (actor.role === 'player' || actor.role === 'system')) room.batch ??= setTimeout(() => this.publish(room), BATCH_MS)
+      else this.publish(room)
       if (!wasFinished && room.module.isFinished(room.state)) this.onRoomsChanged()
     }
     if (res.toast) this.io.to(channel(roomId)).except(this.nonControlSockets(room)).emit('room:toast', res.toast)
-    if (res.resultReady && room.mode === 'official') {
+    if (res.resultReady && room.mode !== 'community') {
       try {
-        this.onResult(this.info(room), room.module.buildResultBatch(room.state, { roomId: room.id }))
+        this.onResult(this.info(room), room.module.buildResultBatch(room.state, { roomId: room.id }), room.mode)
       } catch (e) {
         console.error('[rooms] lote de resultados', e)
       }
@@ -250,8 +273,7 @@ export class RoomManager {
         if (next !== room.state) {
           const wasFinished = room.module.isFinished(room.state)
           room.state = next
-          this.persist(room, 'open')
-          this.broadcast(room)
+          this.publish(room)
           if (!wasFinished && room.module.isFinished(room.state)) this.onRoomsChanged()
         }
       } catch (e) {

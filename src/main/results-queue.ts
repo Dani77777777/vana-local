@@ -8,12 +8,16 @@
  *    "já aplicado". Rejeitados ficam visíveis com o motivo.
  *  - App desatualizada (426): não envia, avisa "Atualiza a app para enviar os pontos" e
  *    mantém a fila. Nada se apaga por expirar ou terminar a ativação.
+ *  - Os jogos dos eventos nacionais usam a mesma fila (`mode = 'event'`), mas vão para o hub e
+ *    comprimidos: com centenas de jogadores passam do tamanho que o servidor dele aceita.
  */
+import { gzipSync } from 'node:zlib'
 import type { DB } from './db'
 import type { OfficialMode } from './official'
-import type { ResultBatch } from '../shared/types'
+import type { ActivatedMode, ResultBatch } from '../shared/types'
 
 interface Row {
+  mode: ActivatedMode
   id: string
   game_id: string
   title: string
@@ -46,11 +50,14 @@ export function backoffMs(attempts: number): number {
 export class ResultsQueue {
   private timer: ReturnType<typeof setInterval> | null = null
   private running: Promise<void> | null = null
-  private needsUpdate = false
-  private lastError: string | null = null
+  /** O que o site de cada modo respondeu da última vez. */
+  private last: Record<ActivatedMode, { needsUpdate: boolean; error: string | null }> = {
+    official: { needsUpdate: false, error: null },
+    event: { needsUpdate: false, error: null },
+  }
   private readonly fetch: typeof fetch
 
-  constructor(private db: DB, private official: OfficialMode, private opts: { onChange?: () => void; fetch?: typeof fetch } = {}) {
+  constructor(private db: DB, private modes: Record<ActivatedMode, OfficialMode>, private opts: { onChange?: () => void; fetch?: typeof fetch } = {}) {
     this.fetch = opts.fetch ?? globalThis.fetch
   }
 
@@ -66,21 +73,21 @@ export class ResultsQueue {
   }
 
   /** Novo lote (a partir do "Guardar prémios"). Repetir o mesmo jogo não cria outro. */
-  async enqueue(batch: ResultBatch, title: string) {
-    const { site, deviceId, envelope } = await this.official.signResults(batch)
+  async enqueue(batch: ResultBatch, title: string, mode: ActivatedMode) {
+    const { site, deviceId, envelope } = await this.modes[mode].signResults(batch)
     const now = new Date().toISOString()
     this.db.prepare(`
-      INSERT OR IGNORE INTO results_queue (id, game_id, title, site, device_id, played_at, envelope, status, attempts, next_attempt_at, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?)
-    `).run(batch.local_session_id, batch.game_id, title, site, deviceId, batch.played_at, JSON.stringify(envelope), now, now)
+      INSERT OR IGNORE INTO results_queue (id, game_id, title, site, device_id, played_at, envelope, status, attempts, next_attempt_at, created_at, mode)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?)
+    `).run(batch.local_session_id, batch.game_id, title, site, deviceId, batch.played_at, JSON.stringify(envelope), now, now, mode)
     this.opts.onChange?.()
     this.sendDue(true).catch(() => {})
   }
 
-  status(): QueueStatus {
-    const pending = (this.db.prepare(`SELECT COUNT(*) AS n FROM results_queue WHERE status = 'pending'`).get() as { n: number }).n
-    const rejected = this.db.prepare(`SELECT id, title, reason, played_at FROM results_queue WHERE status = 'rejected' ORDER BY created_at DESC`).all() as QueueStatus['rejected']
-    return { pending, rejected, needsUpdate: this.needsUpdate, lastError: this.lastError, sending: !!this.running }
+  status(mode: ActivatedMode): QueueStatus {
+    const pending = (this.db.prepare(`SELECT COUNT(*) AS n FROM results_queue WHERE status = 'pending' AND mode = ?`).get(mode) as { n: number }).n
+    const rejected = this.db.prepare(`SELECT id, title, reason, played_at FROM results_queue WHERE status = 'rejected' AND mode = ? ORDER BY created_at DESC`).all(mode) as QueueStatus['rejected']
+    return { pending, rejected, needsUpdate: this.last[mode].needsUpdate, lastError: this.last[mode].error, sending: !!this.running }
   }
 
   /** Esconder um lote rejeitado (já foi visto; o motivo fica no site, em Lotes rejeitados). */
@@ -105,26 +112,32 @@ export class ResultsQueue {
     ).all(...(force ? [] : [now])) as Row[]
     if (rows.length === 0) return
     // Ativação expirada (30 dias sem net)? Renova primeiro — o site só aceita lotes de PCs válidos.
-    if (this.official.status() === 'expired') await this.official.sync().catch(() => {})
+    // Num evento não: o pacote expira de vez, e o hub aceita os jogos até 30 dias depois do fim.
+    if (rows.some((r) => r.mode === 'official') && this.modes.official.status() === 'expired') await this.modes.official.sync().catch(() => {})
 
+    /** Sites que pedem uma app mais nova: os outros continuam. */
+    const outdated = new Set<string>()
     for (const row of rows) {
+      if (outdated.has(row.site)) continue
+      const last = this.last[row.mode]
+      const zip = row.mode === 'event'
       let res: Response
       try {
         res = await this.fetch(`${row.site}/api/app-local/resultados`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: row.envelope,
-          signal: AbortSignal.timeout(30_000),
+          headers: { 'content-type': zip ? 'application/gzip' : 'application/json' },
+          body: zip ? new Uint8Array(gzipSync(row.envelope)) : row.envelope,
+          signal: AbortSignal.timeout(zip ? 90_000 : 30_000),
         })
       } catch {
-        this.retryLater(row, 'Sem ligação ao site do clube.')
+        this.retryLater(row, row.mode === 'event' ? 'Sem ligação ao hub nacional.' : 'Sem ligação ao site do clube.')
         continue
       }
       const body = (await res.json().catch(() => null)) as { estado?: string; erro?: string } | null
       if (res.ok && (body?.estado === 'aplicado' || body?.estado === 'ja-aplicado')) {
         this.db.prepare(`DELETE FROM results_queue WHERE id = ?`).run(row.id)
-        this.needsUpdate = false
-        this.lastError = null
+        last.needsUpdate = false
+        last.error = null
         continue
       }
       if (res.status === 422 || body?.estado === 'rejeitado') {
@@ -133,9 +146,10 @@ export class ResultsQueue {
       }
       if (res.status === 426) {
         // App antiga: não insiste até atualizar.
-        this.needsUpdate = true
-        this.lastError = body?.erro ?? 'Atualiza a app para enviar os pontos.'
-        return
+        last.needsUpdate = true
+        last.error = body?.erro ?? 'Atualiza a app para enviar os pontos.'
+        outdated.add(row.site)
+        continue
       }
       this.retryLater(row, body?.erro ?? `O site respondeu ${res.status}.`)
     }
@@ -143,7 +157,7 @@ export class ResultsQueue {
 
   private retryLater(row: Row, reason: string) {
     const attempts = row.attempts + 1
-    this.lastError = reason
+    this.last[row.mode].error = reason
     this.db.prepare(`UPDATE results_queue SET attempts = ?, reason = ?, next_attempt_at = ? WHERE id = ?`)
       .run(attempts, reason, new Date(Date.now() + backoffMs(attempts)).toISOString(), row.id)
   }

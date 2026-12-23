@@ -5,14 +5,16 @@ Um PC instala a app e passa a ser o anfitrião; os jogadores entram pelo browser
 telemóvel, na mesma rede Wi-Fi (ou no hotspot do PC), lendo um QR code.
 Um telemóvel ou tablet Android também pode ser o anfitrião, sem PC: ver [android/README.md](android/README.md).
 
-Jogos: **VanaQuest**, **VanaCamp: Infiltrados**, **VanaEspada · Onde Está?** e **VanaWords**, cada um em dois modos:
+Jogos: **VanaQuest**, **VanaCamp: Infiltrados**, **VanaEspada · Onde Está?** e **VanaWords**. Há três modos:
 
 - **Comunidade** — para qualquer pessoa, sem conta nem ativação; o conteúdo é criado na app e nunca dá XP nem Gold.
 - **Oficial** — num PC ativado por um coordenador do clube; usa o conteúdo e os membros do clube e envia os
   pontos ao site, que os recalcula.
+- **Evento** (só VanaQuest) — num PC ativado para um evento nacional; jogam vários núcleos e os resultados vão para o
+  hub nacional, onde o líder de cada núcleo decide quanto valem no seu clube.
 
-> Estado (versão 1.0.2): fases 1 a 6 feitas — núcleo e atualizações, modo Oficial, pontos enviados ao site,
-> VanaCamp, VanaEspada, VanaWords, contas ligadas, VanaQuests do clube e app para Android. O VanaSketch fica para depois.
+> Estado (versão 1.1.0): fases 1 a 6 feitas — núcleo e atualizações, modo Oficial, pontos enviados ao site,
+> VanaCamp, VanaEspada, VanaWords, contas ligadas, VanaQuests do clube, app para Android e modo Evento. O VanaSketch fica para depois.
 
 ## Como funciona
 
@@ -56,6 +58,21 @@ site no telemóvel), que vem no pacote oficial.
    fila com "aplicado"/"já aplicado"; rejeitados ficam visíveis com o motivo; se o site pedir
    uma app mais nova, não envia e avisa. O site recalcula tudo — os totais da app não contam.
    No início aparece "N jogos por enviar ao clube" e **Enviar agora**.
+
+### Modo Evento (jogos nacionais)
+1. **Ativar** (com internet): no início, «Evento nacional» → nome do PC. Um super-admin confirma o código no hub e escolhe
+   o evento. É uma ativação à parte: o PC continua ativado para o clube, com o seu pacote, PIN e jogos por enviar.
+2. Os jogadores escolhem o **núcleo** e depois o **nome** (com pesquisa). Quem não está inscrito entra como convidado e pode
+   dizer o núcleo; aqui os convidados não doam pontos.
+3. No fim aparece «Os pontos são confirmados pelo líder do teu núcleo». «Guardar resultados» usa a mesma fila do Oficial.
+4. O conteúdo apaga-se 2 dias depois do evento. Os jogos por enviar nunca se apagam; o hub aceita-os até 30 dias depois.
+
+Código: `src/main/official.ts` (a mesma classe para os dois modos, com ficheiros e definições separados),
+`src/renderer/pages/EventPage.tsx`, `src/games/vana-quest/ui/EventPicker.tsx`. O hub está em `HUB_URL` (`src/shared/constants.ts`).
+
+**Quantos telemóveis:** com 200 simulados num PC, nenhuma resposta se perdeu e 95% foram aceites em menos de 30 ms; com 600
+(o máximo do hub), em cerca de 80 ms. São medições sem Wi-Fi: numa sala a sério o limite é o router, não a app.
+Nas salas com mais de 40 ecrãs, o que os jogadores fazem grava-se e envia-se em blocos de 100 ms (`src/main/rooms.ts`).
 
 ### VanaCamp: Infiltrados (fase 4)
 - **Comunidade:** no início, VanaCamp → as opções do site (discussão presencial ou no telemóvel,
@@ -142,9 +159,9 @@ imports `@/components/…`, `@/utils/…`, `@/lib/actions/…`, `next/navigation
 continuam a funcionar através de aliases (ver `vite.config.ts` e `tsconfig.json`).
 
 ### Testes de ponta a ponta sem a janela
-Fora da app instalada podem usar-se duas variáveis:
-`VANA_TEST_HOST_SECRET` (chave do anfitrião fixa, ≥16 caracteres) e
-`VANA_USER_DATA` (pasta de dados de teste). Na app instalada são ignoradas.
+Fora da app instalada podem usar-se três variáveis:
+`VANA_TEST_HOST_SECRET` (chave do anfitrião fixa, ≥16 caracteres),
+`VANA_USER_DATA` (pasta de dados de teste) e `VANA_HUB_URL` (outro hub para o modo Evento). Na app instalada são ignoradas.
 
 ```bash
 # terminal 1
@@ -161,6 +178,10 @@ força e reabrir, envio, app antiga, rejeitado). `node scripts/e2e-vanacamp.cjs 
 7 telemóveis (o que cada um vê, jogo completo) e oficial com 4 membros até o lote chegar ao site.
 `node scripts/e2e-vanaespada.cjs .`: VanaEspada com 6 telemóveis e oficial (membro + convidado) até ao lote.
 `node scripts/e2e-vanawords.cjs .`: VanaWords com 4 telemóveis (quem vê as cores) e oficial até ao lote. Fora da app instalada o site do clube pode ser `http://127.0.0.1`.
+
+Modo Evento: com `fake-club-site.cjs` e `node scripts/fake-hub.cjs` a correr, `node scripts/e2e-evento.cjs . A`, fechar a app à
+força, `curl -X POST "http://127.0.0.1:4798/test/results-mode?mode=lose"`, reabrir a app e `node scripts/e2e-evento.cjs . B`.
+Carga: só com o hub falso, `node scripts/carga-evento.cjs . 200` (número de telemóveis; o 3.º argumento são os ms em que todos respondem).
 
 ## Instalador e atualizações
 

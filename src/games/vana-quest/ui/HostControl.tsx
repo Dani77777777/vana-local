@@ -74,11 +74,13 @@ interface Props {
   themeId?: string | null
   /** Modo Comunidade: sem XP nem Gold, todos são convidados. */
   community?: boolean
+  /** Modo Evento: os resultados vão para o hub nacional; cada líder decide os prémios do seu núcleo. */
+  event?: boolean
   /** false = outro ecrã tomou o comando; este fica só a ver. */
   controlActive?: boolean
 }
 
-export function HostControl({ sessionId, initialSession, questions, siteUrl, themeId, community = false, controlActive = true }: Props) {
+export function HostControl({ sessionId, initialSession, questions, siteUrl, themeId, community = false, event = false, controlActive = true }: Props) {
   const theme = getVanaQuestTheme(themeId)
   const [session, setSession] = useState<Session>(initialSession)
   // Participantes e respostas chegam do servidor local (Socket.io).
@@ -314,7 +316,7 @@ export function HostControl({ sessionId, initialSession, questions, siteUrl, the
   }
 
   // ── Estado de decisão dos prémios (convidados) ────────────────
-  const guests = community ? [] : participants.filter((p) => p.is_guest)
+  const guests = community || event ? [] : participants.filter((p) => p.is_guest)
   const guestsChosen = guests.filter((p) => !!p.rewards_recipient_id)
   const guestsSkipped = guests.filter((p) => !p.rewards_recipient_id && p.rewards_skipped)
   const guestsDecided = guestsChosen.length + guestsSkipped.length
@@ -847,7 +849,7 @@ export function HostControl({ sessionId, initialSession, questions, siteUrl, the
                   <p className="text-orange-400 text-[10px] font-black uppercase tracking-widest mb-3 flex items-center gap-1.5">
                     <Trophy className="w-3 h-3" /> Classificação final
                   </p>
-                  {!community && Math.round(topPoints) > MAX_SESSION_GOLD && (
+                  {!community && !event && Math.round(topPoints) > MAX_SESSION_GOLD && (
                     <p className="text-sky-300/70 text-[11px] mb-2">
                       Prémios ajustados ao limite da sessão (máx. {MAX_SESSION_GOLD}🪙 / {MAX_SESSION_XP}⭐) — o 1.º recebe o máximo e os restantes são escalados na mesma proporção.
                     </p>
@@ -902,7 +904,7 @@ export function HostControl({ sessionId, initialSession, questions, siteUrl, the
                           </div>
                           <div className="flex-shrink-0 text-right">
                             <p className="font-black text-lg tabular-nums leading-none">{Number(p.total_points).toFixed(1)}</p>
-                            {!community && gold > 0 && (
+                            {!community && !event && gold > 0 && (
                               <p className="text-[10px] mt-0.5 leading-none">
                                 <span className="text-yellow-400 font-bold">+{gold}🪙</span>
                                 <span className="text-blue-300 font-bold ml-1">+{xp}⭐</span>
@@ -979,11 +981,11 @@ export function HostControl({ sessionId, initialSession, questions, siteUrl, the
                 disabled={awarding || !controlActive}
                 className="w-full bg-yellow-400 text-yellow-900 font-black text-lg py-4 rounded-2xl hover:bg-yellow-300 disabled:opacity-50 transition-all shadow-xl"
               >
-                {awarding ? 'A guardar...' : '⭐ Guardar prémios'}
+                {awarding ? 'A guardar...' : event ? '💾 Guardar resultados' : '⭐ Guardar prémios'}
               </button>
             ) : (
               <div className="bg-green-500/20 border border-green-400/30 rounded-2xl p-4 text-green-200 font-bold text-center text-sm flex items-center justify-center gap-2">
-                <CheckCircle2 className="w-4 h-4" /> Prémios guardados — vão para o clube quando houver internet
+                <CheckCircle2 className="w-4 h-4" /> {event ? 'Resultados guardados — vão para o hub quando houver internet' : 'Prémios guardados — vão para o clube quando houver internet'}
               </div>
             )}
 

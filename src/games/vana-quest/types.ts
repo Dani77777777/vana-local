@@ -57,6 +57,8 @@ export interface VQParticipant {
   joined_at: string
   /** Modo Oficial: o anfitrião libertou este membro para entrar noutro telemóvel. */
   released?: boolean
+  /** Modo Evento: o núcleo do inscrito, ou o que o convidado indicou. */
+  nucleo_id?: string | null
 }
 
 /** Membro do clube (modo Oficial), vindo do pacote oficial. */
@@ -65,6 +67,8 @@ export interface VQMember {
   nome: string
   /** Tem foto no pacote oficial (senão o ecrã mostra a inicial do nome). */
   hasAvatar?: boolean
+  /** Modo Evento: o núcleo da inscrição. */
+  nucleo_id?: string | null
 }
 
 export interface VQAnswer {
@@ -93,6 +97,8 @@ export interface VQState {
   rewards_saved_at: string | null
   /** Modo Oficial: lista "Quem és tu?" (null no modo Comunidade). */
   members: VQMember[] | null
+  /** Modo Evento: os núcleos participantes. */
+  nucleos?: { id: string; nome: string }[]
 }
 
 /** Participante como o veem a apresentação e o comando (sem a chave secreta). */
@@ -140,4 +146,6 @@ export interface VQPlayerView {
    * convidados escolherem a quem doam os pontos (no fim). `taken` = já está na sala.
    */
   members: { id: string; nome: string; avatar_url: string | null; taken: boolean }[] | null
+  /** Modo Evento, antes de entrar: os núcleos. Os nomes de cada um pedem-se a /api/play/roster. */
+  nucleos: { id: string; nome: string }[] | null
 }

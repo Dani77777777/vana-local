@@ -23,6 +23,7 @@ let db: DB
 let server: LocalServer
 let updater: Updater
 let official: OfficialMode
+let event: OfficialMode
 let account: AccountLink
 let queue: ResultsQueue
 let mainWindow: BrowserWindow | null = null
@@ -211,7 +212,7 @@ app.whenReady().then(async () => {
   }
   // Nos testes automáticos (chave de testes) não se abre o browser.
   const openExternal = (url: string) => { if (!testSecret && /^https?:\/\//.test(url)) shell.openExternal(url) }
-  official = new OfficialMode({
+  const activation = {
     db,
     dataDir: app.getPath('userData'),
     appVersion: app.getVersion(),
@@ -221,7 +222,10 @@ app.whenReady().then(async () => {
     onChange: () => server?.notifyHosts(),
     // Há ligação ao site: envia já os jogos que estão na fila.
     onSynced: () => { queue?.sendDue(true).catch(() => {}) },
-  })
+  }
+  official = new OfficialMode(activation)
+  // Evento nacional: outra ativação (identidade, PIN e pacote próprios), no hub.
+  event = new OfficialMode({ ...activation, kind: 'event' })
   account = new AccountLink({
     db,
     appVersion: app.getVersion(),
@@ -230,7 +234,7 @@ app.whenReady().then(async () => {
     openExternal,
     onChange: () => server?.notifyHosts(),
   })
-  queue = new ResultsQueue(db, official, { onChange: () => server?.notifyHosts() })
+  queue = new ResultsQueue(db, { official, event }, { onChange: () => server?.notifyHosts() })
   server = new LocalServer({
     db,
     hostSecret,
@@ -240,6 +244,7 @@ app.whenReady().then(async () => {
     appVersion: app.getVersion(),
     updaterStatus: () => ({ ...updater.state, roomOpen: server?.rooms.hasOpenRoom() ?? false }),
     official,
+    event,
     account,
     queue,
   })
@@ -261,10 +266,11 @@ app.whenReady().then(async () => {
   updater.start()
 
   // Modo Oficial: com net, renova a ativação e atualiza o pacote (sem net, fica o que havia).
-  await official.init()
+  await Promise.all([official.init(), event.init()])
   // Primeiro renova (o site só aceita pontos de PCs com a ativação válida), depois envia a fila.
-  official.sync().catch(() => {}).finally(() => queue.start())
+  Promise.allSettled([official.sync(), event.sync()]).then(() => queue.start())
   official.startSyncTimer()
+  event.startSyncTimer()
   refreshClubList(db).catch(() => {})
   // Conta ligada: confirma no site que ainda vale (sem net fica o que havia).
   account.check().catch(() => {})
@@ -284,6 +290,7 @@ app.on('will-quit', () => {
   try {
     updater?.stop()
     official?.stop()
+    event?.stop()
     account?.stop()
     queue?.stop()
     server?.close()

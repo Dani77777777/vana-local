@@ -10,7 +10,7 @@
  *
  * O VanaWords não tem tempos: é sempre o anfitrião que avança.
  */
-import type { GameServerModule, HandlerResult, RoomContext, Viewer, Actor, ResultBatch } from '../../shared/types'
+import type { GameServerModule, HandlerResult, RoomContext, Viewer, Actor, ResultBatch, RoomMode } from '../../shared/types'
 import { generateWordGrid, proposeTeams, selectArauto, type PlayerForTeam } from '../../shared/utils/vana-words'
 import { shortDisplayName } from '../../shared/utils/display-name'
 import type {
@@ -430,7 +430,7 @@ export interface VWView {
 
 const publicPlayer = ({ player_key: _k, released: _r, ...rest }: VWPlayer) => rest
 
-export function viewFor(s: VWState, viewer: Viewer, mode: 'community' | 'official'): VWView {
+export function viewFor(s: VWState, viewer: Viewer, mode: RoomMode): VWView {
   const host = viewer === 'control'
   const meId = typeof viewer === 'object' ? viewer.playerId : null
   const me = meId ? s.players.find((p) => p.id === meId) ?? null : null

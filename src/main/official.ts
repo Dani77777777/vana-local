@@ -10,11 +10,17 @@
  *     Comunidade continua). Revogado no site = tudo apagado.
  *
  * Nada aqui guarda nem pede a palavra-passe da conta do coordenador.
+ *
+ * O modo Evento (`kind: 'event'`) é outra instância desta classe: fala com o hub nacional em vez
+ * do site do clube e tem a sua própria identidade, chaves, PIN e pacote. Um PC do clube ativado
+ * para um evento fica com as duas ativações, sem se tocarem.
  */
 import { DEVICE_NAME_EXAMPLE, HOST_DEVICE } from '../shared/device'
 import fs from 'node:fs'
 import path from 'node:path'
 import { getSetting, setSetting, type DB } from './db'
+import { HUB_URL } from '../shared/constants'
+import type { ActivatedMode } from '../shared/types'
 import {
   SUPPORTED_API_VERSIONS, UNLOCK_MS, checkPin, compareVersions, generateDeviceKeys, hashPin, isValidPin,
   isValidSiteInfo, normalizeSiteUrl, pinLockoutMs, readPackage, signRequest,
@@ -28,6 +34,8 @@ export interface Secrets {
 }
 
 export interface OfficialDeps {
+  /** 'official' = site do clube (por omissão) · 'event' = evento no hub nacional. */
+  kind?: ActivatedMode
   db: DB
   dataDir: string
   appVersion: string
@@ -55,6 +63,8 @@ interface Identity {
   needsUpdate: boolean
   lastSyncAt: string | null
   lastError: string | null
+  /** Modo Evento: fica depois de o pacote expirar, para se saber de que evento era. */
+  evento?: { id: string; nome: string; inicio: string; fim: string } | null
 }
 
 interface Pending {
@@ -78,9 +88,15 @@ export interface OfficialPublicStatus {
   pinLockedForMs: number
   /** Jogos ligados em Gestão → Jogos no site do clube. */
   jogosAtivos: string[]
+  /** Modo Evento: o evento para que este PC foi ativado. */
+  evento: { id: string; nome: string; inicio: string; fim: string } | null
 }
 
-const SETTING = 'official'
+/** Onde cada modo guarda a identidade (definições) e o pacote (ficheiro cifrado). */
+const STORE = {
+  official: { setting: 'official', file: 'pacote-oficial.bin', site: 'site do clube' },
+  event: { setting: 'event', file: 'pacote-evento.bin', site: 'hub nacional' },
+} as const
 const SYNC_EVERY_MS = 30 * 60 * 1000
 const POLL_MS = 3000
 
@@ -93,30 +109,35 @@ export class OfficialMode {
   private syncTimer: ReturnType<typeof setInterval> | null = null
   private syncing: Promise<void> | null = null
   private readonly fetch: typeof fetch
+  readonly kind: ActivatedMode
+  private readonly store: (typeof STORE)[ActivatedMode]
 
   constructor(private deps: OfficialDeps) {
+    this.kind = deps.kind ?? 'official'
+    this.store = STORE[this.kind]
     this.fetch = deps.fetch ?? globalThis.fetch
   }
 
   /** Lê o pacote guardado (cifrado) — chamar uma vez no arranque, antes de usar. */
   async init() {
     await this.loadPackFromDisk()
+    if (!this.pack) this.deleteEventRooms()
     this.deps.onChange?.()
   }
 
   // ── Estado ───────────────────────────────────────────────────────────
 
   private get identity(): Identity | null {
-    return getSetting<Identity | null>(this.deps.db, SETTING, null)
+    return getSetting<Identity | null>(this.deps.db, this.store.setting, null)
   }
 
   private saveIdentity(id: Identity | null) {
-    setSetting(this.deps.db, SETTING, id)
+    setSetting(this.deps.db, this.store.setting, id)
     this.deps.onChange?.()
   }
 
   private get packFile() {
-    return path.join(this.deps.dataDir, 'pacote-oficial.bin')
+    return path.join(this.deps.dataDir, this.store.file)
   }
 
   private async loadPackFromDisk() {
@@ -134,9 +155,15 @@ export class OfficialMode {
   private deletePack() {
     this.pack = null
     try { fs.rmSync(this.packFile, { force: true }) } catch { /* ignora */ }
+    this.deleteEventRooms()
   }
 
-  /** 30 dias sem net: o pacote é apagado (os resultados por enviar, na fase 3, ficam). */
+  /** As salas fechadas de um evento têm a lista de inscritos: saem com o pacote. A fila por enviar fica. */
+  private deleteEventRooms() {
+    if (this.kind === 'event') this.deps.db.prepare("DELETE FROM rooms WHERE mode = 'event' AND status = 'closed'").run()
+  }
+
+  /** 30 dias sem net (ou 2 dias depois do evento): o pacote é apagado. Os resultados por enviar ficam. */
   private dropIfExpired() {
     if (this.pack && Date.parse(this.pack.ativacao.expiraEm) <= Date.now()) this.deletePack()
   }
@@ -168,6 +195,7 @@ export class OfficialMode {
       unlocked: this.isUnlocked(),
       pinLockedForMs: Math.max(0, this.pinBlockedUntil - Date.now()),
       jogosAtivos: status === 'active' ? this.pack?.jogosAtivos ?? [] : [],
+      evento: this.pack?.evento ?? id?.evento ?? null,
     }
   }
 
@@ -196,7 +224,10 @@ export class OfficialMode {
   // ── Ativação ─────────────────────────────────────────────────────────
 
   async startActivation(siteInput: unknown, deviceNameInput: unknown): Promise<OfficialPublicStatus> {
-    const site = normalizeSiteUrl(siteInput, this.deps.allowLocalHttp)
+    // O hub é sempre o mesmo; só fora da app instalada se pode usar outro (testes, VANA_HUB_URL).
+    const event = this.kind === 'event'
+    const hub = (this.deps.allowLocalHttp && (siteInput || process.env.VANA_HUB_URL)) || HUB_URL
+    const site = normalizeSiteUrl(event ? hub : siteInput, this.deps.allowLocalHttp)
     if (!site) throw new Error('Endereço do site inválido (tem de começar por https://).')
     const deviceName = typeof deviceNameInput === 'string' ? deviceNameInput.replace(/\s+/g, ' ').trim().slice(0, 60) : ''
     if (!deviceName) throw new Error(`Escreve o nome deste ${HOST_DEVICE} (ex.: "${DEVICE_NAME_EXAMPLE}").`)
@@ -206,13 +237,16 @@ export class OfficialMode {
     try {
       info = await this.getJson(`${site}/api/app-local/info`)
     } catch {
-      throw new Error('Sem ligação ao site do clube. Confirma a internet e o endereço.')
+      throw new Error(event ? 'Sem ligação ao hub nacional. Confirma a internet.' : 'Sem ligação ao site do clube. Confirma a internet e o endereço.')
     }
     if (info.status !== 200 || !isValidSiteInfo(info.body)) {
       throw new Error((info.body as { erro?: string } | null)?.erro ?? 'Este endereço não é um site de clube com a app Vana Local.')
     }
     const si = info.body
-    if (!SUPPORTED_API_VERSIONS.includes(si.apiVersion)) throw new Error('Atualiza a app: o site do clube usa uma versão mais nova.')
+    if ((si.tipo === 'evento') !== event) {
+      throw new Error(event ? 'Este endereço não é o hub nacional.' : 'Este endereço é o do hub nacional. Usa «Evento nacional» no ecrã inicial.')
+    }
+    if (!SUPPORTED_API_VERSIONS.includes(si.apiVersion)) throw new Error(`Atualiza a app: o ${this.store.site} usa uma versão mais nova.`)
     if (compareVersions(this.deps.appVersion, si.versaoMinimaApp) < 0) throw new Error(`Atualiza a app (o site pede a versão ${si.versaoMinimaApp} ou mais nova).`)
 
     const keys = generateDeviceKeys()
@@ -277,7 +311,7 @@ export class OfficialMode {
       await this.sync()
       this.startSyncTimer()
     } else if (b?.estado === 'rejected') {
-      this.stopPolling('O coordenador recusou o pedido.')
+      this.stopPolling(this.kind === 'event' ? 'O pedido foi recusado.' : 'O coordenador recusou o pedido.')
     } else if (b?.estado === 'expired' || b?.estado === 'unknown') {
       this.stopPolling('O código expirou. Pede um novo.')
     }
@@ -358,7 +392,7 @@ export class OfficialMode {
     try {
       res = await this.post(`${id.site}/api/app-local/pacote`, req)
     } catch {
-      this.saveIdentity({ ...id, lastError: 'Sem ligação ao site do clube.' })
+      this.saveIdentity({ ...id, lastError: `Sem ligação ao ${this.store.site}.` })
       return
     }
     const erro = (res.body as { erro?: string } | null)?.erro ?? null
@@ -379,13 +413,13 @@ export class OfficialMode {
     const pack = readPackage(res.body, id.sitePublicKey, id.deviceId)
     if (!pack) {
       // Assinatura errada: não se confia (pode não ser o site do clube).
-      this.saveIdentity({ ...id, lastError: 'O pacote do site não tem a assinatura do clube. Não foi usado.' })
+      this.saveIdentity({ ...id, lastError: `O pacote não tem a assinatura do ${this.store.site}. Não foi usado.` })
       return
     }
     fs.mkdirSync(this.deps.dataDir, { recursive: true })
     fs.writeFileSync(this.packFile, await this.deps.secrets.encrypt(JSON.stringify(res.body)))
     this.pack = pack
-    this.saveIdentity({ ...id, needsUpdate: false, lastSyncAt: new Date().toISOString(), lastError: null, clube: { id: pack.clube.id, nome: pack.clube.nome } })
+    this.saveIdentity({ ...id, needsUpdate: false, lastSyncAt: new Date().toISOString(), lastError: null, clube: { id: pack.clube.id, nome: pack.clube.nome }, evento: pack.evento ?? null })
     this.deps.onSynced?.()
   }
 
