@@ -1,7 +1,7 @@
 {
   "name": "vana-local",
   "productName": "Vana Local",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "private": true,
   "description": "Os jogos ao vivo dos Desbravadores na rede local, com ou sem internet.",
   "author": "Desbravadores de Abrantes",
