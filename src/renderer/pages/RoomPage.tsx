@@ -2,12 +2,13 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { QRCodeSVG } from 'qrcode.react'
 import { toast } from 'sonner'
-import { Smartphone, Monitor, MonitorPlay, Maximize, Home, X, Settings2 } from 'lucide-react'
+import { Smartphone, Monitor, MonitorPlay, Maximize, Home, X, Settings2, Gamepad2 } from 'lucide-react'
 import { RoomProvider, useRoom } from '../lib/room'
 import { hostApi, hostBridge } from '../lib/host'
 import { UI_MODULES } from '@app/games/registry.ui'
 import type { RoomInfo } from '@app/shared/types'
 import { ControlRoom } from './ControlPage'
+import { playerAuth, readStoredPlayer } from '../lib/player-storage'
 
 /** Fecha a sala, a avisar antes se o jogo não acabou ou se faltam guardar os prémios. */
 function useCloseRoom(info: RoomInfo) {
@@ -96,6 +97,7 @@ function HostOverlay({ info }: { info: RoomInfo }) {
           {android
             ? <button className={btn} onClick={() => navigate(-1)}><Smartphone className="w-3.5 h-3.5" /> Voltar ao comando</button>
             : <button className={btn} onClick={() => hostBridge()?.openControl?.(info.roomId, info.controlToken)}><Monitor className="w-3.5 h-3.5" /> Comando no PC</button>}
+          {!android && UI_MODULES[info.gameId]?.HostPlayer && <button className={btn} onClick={() => navigate('?ver=jogar')}><Gamepad2 className="w-3.5 h-3.5" /> Jogar neste PC</button>}
           <button className={btn} onClick={() => hostBridge()?.toggleFullscreen()}><Maximize className="w-3.5 h-3.5" /> Ecrã inteiro</button>
           <button className={btn} onClick={() => navigate('/')}><Home className="w-3.5 h-3.5" /> Menu</button>
           <button className={btn} onClick={closeRoom}><X className="w-3.5 h-3.5" /> Fechar sala</button>
@@ -179,6 +181,18 @@ function PhonePresentation({ info }: { info: RoomInfo }) {
   return <RoomScreen info={info} />
 }
 
+/** O anfitrião a jogar no próprio aparelho: a ligação é a de um jogador, com um menu de anfitrião. */
+function HostPlaying({ info }: { info: RoomInfo }) {
+  const { status } = useRoom()
+  const navigate = useNavigate()
+  const closeRoom = useCloseRoom(info)
+  const Screen = UI_MODULES[info.gameId]!.HostPlayer!
+  useEffect(() => {
+    if (status === 'closed' || status === 'not-found') navigate('/')
+  }, [status, navigate])
+  return <Screen pin={info.pin} roomId={info.roomId} onShowRoom={() => navigate('?ver=sala', { replace: true })} onClose={closeRoom} />
+}
+
 /** Largura da página no ecrã externo: a de um portátil, seja qual for a densidade que o Android lhe dá. */
 const EXTERNAL_WIDTH = 1440
 
@@ -235,15 +249,20 @@ export function RoomPage() {
   const info = useRoomInfo(roomId)
   const screen = hostBridge()?.screen
   const onPhone = !!screen
-  const presentation = !onPhone || params.get('ver') === 'apresentacao'
+  // Quem já estava a jogar neste aparelho volta ao jogo (ex.: depois de a app fechar).
+  const canPlay = !!info && !!UI_MODULES[info.gameId]?.HostPlayer
+  const view = params.get('ver') ?? (canPlay && readStoredPlayer(info.pin)?.sessionId === roomId ? 'jogar' : 'sala')
+  const playing = canPlay && view === 'jogar'
+  const presentation = !onPhone || view === 'apresentacao'
 
   const auth = useMemo(() => {
     const bridge = hostBridge()
     if (!bridge || !info) return null
+    if (playing) return { role: 'player' as const, pin: info.pin }
     return presentation
       ? { role: 'presentation' as const, hostSecret: bridge.secret, roomId }
       : { role: 'control' as const, roomId, token: info.controlToken }
-  }, [info, roomId, presentation])
+  }, [info, roomId, presentation, playing])
 
   // Android: se houver um ecrã ligado (ou quando houver), a apresentação desta sala vai para lá.
   useEffect(() => {
@@ -261,9 +280,9 @@ export function RoomPage() {
     )
   }
   return (
-    // A chave recomeça a ligação ao trocar entre o comando e a apresentação: cada um vê coisas diferentes.
-    <RoomProvider key={String(presentation)} auth={auth}>
-      {!onPhone ? <RoomScreen info={info} /> : presentation ? <PhonePresentation info={info} /> : <PhoneControl info={info} />}
+    // A chave recomeça a ligação ao trocar entre o comando, a apresentação e o jogo: cada um vê coisas diferentes.
+    <RoomProvider key={`${presentation}${playing}`} auth={auth} getAuth={playing ? () => playerAuth(info.pin, roomId) : undefined}>
+      {playing ? <HostPlaying info={info} /> : !onPhone ? <RoomScreen info={info} /> : presentation ? <PhonePresentation info={info} /> : <PhoneControl info={info} />}
     </RoomProvider>
   )
 }

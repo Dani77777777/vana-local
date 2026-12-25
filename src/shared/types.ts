@@ -2,8 +2,13 @@ import type { GameId } from './constants'
 
 /** Modos em que este aparelho é ativado num site e lhe envia os jogos (clube ou hub nacional). */
 export type ActivatedMode = 'official' | 'event'
-/** Modo da sala. O aviso depende do CONTEÚDO, não de haver uma conta iniciada. */
-export type RoomMode = 'community' | ActivatedMode
+/**
+ * Modo da sala. O aviso depende do CONTEÚDO, não de haver uma conta iniciada.
+ * `duel` é só do VanaDuelo: cada jogo diz se vale pontos. O modo Comunidade nunca dá XP nem Gold.
+ */
+export type RoomMode = 'community' | ActivatedMode | 'duel'
+/** Os modos que têm jogos na fila de envio. */
+export type QueueMode = Exclude<RoomMode, 'community'>
 
 /** Quem está a ver: a apresentação (PC), o comando do anfitrião, ou um jogador. */
 export type Viewer = 'presentation' | 'control' | { playerId: string }
@@ -91,6 +96,15 @@ export interface GameServerModule<S = unknown> {
   /** Título curto para listas (ex.: nome da quest). */
   title(state: S): string
   buildResultBatch(state: S, ctx: Pick<RoomContext, 'roomId'>): ResultBatch
+  /** Só no modo `duel`: os jogos acabados que valem pontos. Entram sozinhos na fila de envio. */
+  finishedDuels?(state: S): FinishedDuel[]
+}
+
+/** Um jogo do VanaDuelo para o hub: o registo completo e a conta de cada jogador (os convidados não têm). */
+export interface FinishedDuel {
+  jogo: { id: string; inicio: number }
+  /** jogador → id da ligação da conta */
+  contas: Record<string, string>
 }
 
 /** Informação da sala aberta para os menus do PC. */

@@ -1,0 +1,102 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`provas valores fixos: se mudarem, as cópias divergiram e é preciso subir VERSAO_REGRAS 1`] = `
+{
+  "provas": [
+    {
+      "certa": 2,
+      "opcoes": [
+        "LAGO",
+        "VALE",
+        "AMOR",
+        "MAPA",
+      ],
+    },
+    {
+      "livros": [
+        1,
+        55,
+        42,
+        29,
+      ],
+    },
+    {
+      "caminho": [
+        0,
+        1,
+        2,
+        6,
+        10,
+      ],
+      "lado": 4,
+    },
+    {
+      "direcoes": 8,
+      "ponto": 2,
+    },
+    {
+      "no": 2,
+      "ordem": [
+        3,
+        0,
+        1,
+        2,
+      ],
+    },
+    {
+      "certa": 2,
+      "opcoes": [
+        "MATO",
+        "CABO",
+        "LOBO",
+        "LAGO",
+      ],
+    },
+    {
+      "no": 3,
+      "ordem": [
+        0,
+        3,
+        1,
+        2,
+      ],
+    },
+    {
+      "livros": [
+        39,
+        36,
+        41,
+        43,
+      ],
+    },
+    {
+      "direcoes": 16,
+      "ponto": 15,
+    },
+    {
+      "caminho": [
+        14,
+        13,
+        12,
+        11,
+        6,
+        5,
+        0,
+      ],
+      "lado": 5,
+    },
+  ],
+  "tipos": [
+    "morse",
+    "livros",
+    "pegadas",
+    "bussola",
+    "nos",
+    "morse",
+    "nos",
+    "livros",
+    "bussola",
+    "pegadas",
+  ],
+}
+`;

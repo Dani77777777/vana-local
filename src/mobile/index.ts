@@ -11,6 +11,7 @@ import { LocalServer } from '../main/server'
 import { findFreePort } from '../main/network'
 import { OfficialMode } from '../main/official'
 import { AccountLink } from '../main/account'
+import { Duelistas } from '../main/duelistas'
 import { ResultsQueue } from '../main/results-queue'
 import { refreshClubList } from '../main/club-list'
 import { DEFAULT_PORT } from '../shared/constants'
@@ -53,7 +54,12 @@ async function main() {
   const official = new OfficialMode(activation)
   const event = new OfficialMode({ ...activation, kind: 'event' })
   const account = new AccountLink(common)
-  const queue = new ResultsQueue(db, { official, event }, { onChange })
+  const duelists = new Duelistas({
+    ...common,
+    onChange: () => { server?.syncDuel(); onChange() },
+    onSynced: activation.onSynced,
+  })
+  const queue = new ResultsQueue(db, { official, event }, { onChange, duel: duelists, onDuelAnswer: (id, answer) => server?.duelAnswer(id, answer) })
   const updater = new MobileUpdater(appVersion, onChange)
 
   server = new LocalServer({
@@ -68,6 +74,7 @@ async function main() {
     official,
     event,
     account,
+    duelists,
     queue,
   })
 
@@ -82,6 +89,7 @@ async function main() {
 
   // Daqui para baixo é como no PC (src/main/index.ts): sem net, fica tudo como estava.
   await Promise.all([official.init(), event.init()])
+  server.rooms.queueRecoverableDuels()
   Promise.allSettled([official.sync(), event.sync()]).then((r) => {
     for (const x of r) if (x.status === 'rejected') console.error('[mobile] pacote', x.reason)
     return queue.start()
@@ -91,6 +99,8 @@ async function main() {
   refreshClubList(db).catch(() => {})
   account.check().catch((e) => console.error('[mobile] conta', e))
   account.startTimer()
+  duelists.check().catch((e) => console.error('[mobile] contas do VanaDuelo', e))
+  duelists.startTimer()
   updater.start()
 }
 

@@ -35,11 +35,11 @@ export interface OfficialStatus {
 }
 
 /** Estas peças servem os dois modos ativados: Oficial (site do clube) e Evento (hub nacional, EventPage.tsx). */
-export type Base = '/official' | '/event'
+export type Base = '/official' | '/event' | '/duel'
 
 /** "3 jogos por enviar ao clube" · Enviar agora · rejeitados com o motivo. */
-export function ResultsBox({ o, onChanged, base = '/official' }: { o: OfficialStatus; onChanged: () => void; base?: Base }) {
-  const dest = base === '/event' ? 'hub' : 'clube'
+export function ResultsBox({ o, onChanged, base = '/official' }: { o: Pick<OfficialStatus, 'results'>; onChanged: () => void; base?: Base }) {
+  const dest = base === '/official' ? 'clube' : 'hub'
   const r = o.results
   const [busy, setBusy] = useState(false)
   if (!r || (r.pending === 0 && r.rejected.length === 0)) return null
@@ -56,7 +56,7 @@ export function ResultsBox({ o, onChanged, base = '/official' }: { o: OfficialSt
               setBusy(true)
               try {
                 const s = await hostApi<OfficialStatus>('POST', `${base}/send-results`)
-                if (s.results?.pending === 0) toast.success(base === '/event' ? 'Jogos enviados ao hub.' : 'Pontos enviados ao clube.')
+                if (s.results?.pending === 0) toast.success(base === '/official' ? 'Pontos enviados ao clube.' : 'Jogos enviados ao hub.')
                 else toast.message(s.results?.lastError ?? 'Ainda há jogos por enviar.')
                 onChanged()
               } catch (e) { toast.error(errMsg(e)) } finally { setBusy(false) }
@@ -74,7 +74,7 @@ export function ResultsBox({ o, onChanged, base = '/official' }: { o: OfficialSt
         <div key={x.id} className="text-xs bg-red-50 border border-red-100 rounded-xl p-2.5 flex items-start gap-2">
           <AlertTriangle className="w-4 h-4 text-red-600 flex-shrink-0" />
           <div className="flex-1">
-            <p className="font-semibold text-red-800">{x.title} ({fmt(x.played_at)}) — o {base === '/event' ? 'hub recusou o jogo' : 'site recusou os pontos'}</p>
+            <p className="font-semibold text-red-800">{x.title} ({fmt(x.played_at)}) — o {base === '/official' ? 'site recusou os pontos' : 'hub recusou o jogo'}</p>
             <p className="text-red-700">{x.reason}</p>
           </div>
           <button onClick={async () => { await hostApi('POST', `${base}/results/${x.id}/dismiss`).catch(() => {}); onChanged() }} className="text-red-700 underline">Ocultar</button>

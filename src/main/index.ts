@@ -12,6 +12,7 @@ import { findFreePort } from './network'
 import { Updater } from './updater'
 import { OfficialMode, type Secrets } from './official'
 import { AccountLink } from './account'
+import { Duelistas } from './duelistas'
 import { ResultsQueue } from './results-queue'
 import { refreshClubList } from './club-list'
 import { APP_NAME, DEFAULT_PORT } from '../shared/constants'
@@ -25,6 +26,7 @@ let updater: Updater
 let official: OfficialMode
 let event: OfficialMode
 let account: AccountLink
+let duelists: Duelistas
 let queue: ResultsQueue
 let mainWindow: BrowserWindow | null = null
 const controlWindows = new Set<BrowserWindow>()
@@ -234,7 +236,19 @@ app.whenReady().then(async () => {
     openExternal,
     onChange: () => server?.notifyHosts(),
   })
-  queue = new ResultsQueue(db, { official, event }, { onChange: () => server?.notifyHosts() })
+  duelists = new Duelistas({
+    db,
+    appVersion: app.getVersion(),
+    secrets,
+    allowLocalHttp: !app.isPackaged,
+    onChange: () => { server?.syncDuel(); server?.notifyHosts() },
+    onSynced: () => { queue?.sendDue(true).catch(() => {}) },
+  })
+  queue = new ResultsQueue(db, { official, event }, {
+    onChange: () => server?.notifyHosts(),
+    duel: duelists,
+    onDuelAnswer: (id, answer) => server?.duelAnswer(id, answer),
+  })
   server = new LocalServer({
     db,
     hostSecret,
@@ -246,6 +260,7 @@ app.whenReady().then(async () => {
     official,
     event,
     account,
+    duelists,
     queue,
   })
   updater.onChange = () => {
@@ -268,6 +283,7 @@ app.whenReady().then(async () => {
   // Modo Oficial: com net, renova a ativação e atualiza o pacote (sem net, fica o que havia).
   await Promise.all([official.init(), event.init()])
   // Primeiro renova (o site só aceita pontos de PCs com a ativação válida), depois envia a fila.
+  server.rooms.queueRecoverableDuels()
   Promise.allSettled([official.sync(), event.sync()]).then(() => queue.start())
   official.startSyncTimer()
   event.startSyncTimer()
@@ -275,6 +291,8 @@ app.whenReady().then(async () => {
   // Conta ligada: confirma no site que ainda vale (sem net fica o que havia).
   account.check().catch(() => {})
   account.startTimer()
+  duelists.check().catch(() => {})
+  duelists.startTimer()
 })
 
 app.on('before-quit', () => {
@@ -292,6 +310,7 @@ app.on('will-quit', () => {
     official?.stop()
     event?.stop()
     account?.stop()
+    duelists?.stop()
     queue?.stop()
     server?.close()
     db?.close()

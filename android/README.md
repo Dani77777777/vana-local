@@ -7,6 +7,8 @@ O telemóvel ou tablet faz de anfitrião em vez do PC. Os jogadores continuam a 
   notificação fixa e o processador e o Wi-Fi acordados: o jogo continua com o ecrã bloqueado.
 - `MainActivity` mostra os menus e a sala num WebView. A sala abre no **comando** (`/sala/<id>`); "Ver apresentação"
   mostra a apresentação no telemóvel (`/sala/<id>?ver=apresentacao`).
+- No VanaDuelo o anfitrião também pode jogar: «Jogar neste telemóvel» (`/sala/<id>?ver=jogar`). O ecrã passa a ser o de um
+  jogador, com um menu de anfitrião. Se a página for recriada, volta sozinho ao jogo.
 - `ExternalScreen` põe a apresentação (`/ecra/<id>`) num ecrã ligado por cabo ou sem fios, com a Presentation API.
 - `src/mobile/` tem o que é só do telemóvel: o arranque, o SQLite em WebAssembly (no lugar do `better-sqlite3`) e o
   tratamento dos acentos (este Node vem sem ICU).
@@ -53,6 +55,22 @@ adb emu redir add tcp:47801:47800          # jogadores, pela rede do telemóvel
 adb shell "dumpsys battery unplug; input keyevent 223; dumpsys deviceidle force-idle"
 VANA_TEST_HOST_SECRET=$(adb shell run-as pt.desbravadores.vanalocal cat files/anfitriao.key) \
 VANA_TEST_LAN=http://127.0.0.1:47801 node scripts/e2e-vanaquest.cjs .
+```
+
+VanaDuelo (a fase A fecha a app à força; volta a abri-la antes da B):
+```
+export VANA_TEST_HOST_SECRET=$(adb shell run-as pt.desbravadores.vanalocal cat files/anfitriao.key)
+export VANA_TEST_KILL="adb shell am force-stop pt.desbravadores.vanalocal"
+node scripts/e2e-vanaduelo.cjs . A
+node scripts/e2e-vanaduelo.cjs . B
+```
+
+Contas e pontos do VanaDuelo, numa instalação nova e com as mesmas variáveis (só o APK `--emulador` aceita o hub falso):
+```
+node scripts/fake-hub.cjs
+adb reverse tcp:4798 tcp:4798
+node scripts/e2e-vanaduelo-contas.cjs . A
+node scripts/e2e-vanaduelo-contas.cjs . B
 ```
 
 Para simular um ecrã ligado ao telemóvel (e `null` para o desligar):

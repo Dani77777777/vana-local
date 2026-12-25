@@ -93,7 +93,7 @@ export function HomePage() {
         <div className="bg-gradient-to-r from-green-600 to-emerald-600 text-white rounded-3xl p-5 flex flex-wrap items-center gap-4 shadow-lg">
           <MonitorPlay className="w-8 h-8 flex-shrink-0" />
           <div className="flex-1 min-w-[12rem]">
-            <p className="text-xs font-black uppercase tracking-widest text-white/80">Sala aberta · {{ official: 'Oficial', event: 'Evento nacional', community: 'Comunidade' }[openRoom.mode]} · PIN {openRoom.pin}</p>
+            <p className="text-xs font-black uppercase tracking-widest text-white/80">Sala aberta · {{ official: 'Oficial', event: 'Evento nacional', community: 'Comunidade', duel: 'Duelo' }[openRoom.mode]} · PIN {openRoom.pin}</p>
             <p className="font-black text-xl">{GAME_NAMES[openRoom.gameId]} — {openRoom.title}</p>
           </div>
           <Link to={`/sala/${openRoom.roomId}`} className="bg-white text-green-800 font-black px-5 py-2.5 rounded-xl">Voltar à sala</Link>
@@ -128,6 +128,7 @@ export function HomePage() {
       ))}
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <div className="space-y-5">
         {/* Comunidade */}
         <section className="bg-white rounded-3xl border p-6 space-y-4">
           <div className="flex items-center gap-3">
@@ -157,6 +158,17 @@ export function HomePage() {
             })}
           </div>
         </section>
+
+        {/* VanaDuelo: não é de nenhum modo — cada jogo vale pontos ou não conforme as contas que lá estão */}
+        <Link to="/jogar/vana-duelo" className="flex items-center gap-4 bg-white rounded-3xl border p-6 hover:border-orange-400 hover:shadow-md transition-all">
+          <img src="/images/VanaDuelo.svg" alt="" className="w-16 h-16" />
+          <div className="flex-1 min-w-0">
+            <h2 className="font-black text-xl text-gray-900">VanaDuelo</h2>
+            <p className="text-sm text-gray-600">Duelos rápidos de 2 a 8 jogadores, sem projetor. Com contas dos clubes ligadas, podem valer XP e Gold.</p>
+          </div>
+          <Play className="w-5 h-5 text-orange-600 flex-shrink-0" />
+        </Link>
+        </div>
 
         {/* Oficial (clube) e evento nacional: cada um com a sua ativação */}
         <div className="space-y-5">

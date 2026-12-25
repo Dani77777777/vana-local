@@ -19,7 +19,7 @@ export const UPDATE_REPO = { owner: 'Dani77777777', repo: 'vana-local' }
 export const CONTENT_FILE_EXT = 'vana'
 
 /** Os jogos da app (o VanaCoro fica de fora por decisão do Daniel). */
-export const GAME_IDS = ['vana-quest', 'vana-camp', 'vana-espada', 'vana-sketch', 'vana-words'] as const
+export const GAME_IDS = ['vana-quest', 'vana-camp', 'vana-espada', 'vana-sketch', 'vana-words', 'vana-duelo'] as const
 export type GameId = (typeof GAME_IDS)[number]
 
 export const GAME_NAMES: Record<GameId, string> = {
@@ -28,4 +28,5 @@ export const GAME_NAMES: Record<GameId, string> = {
   'vana-espada': 'VanaEspada',
   'vana-sketch': 'VanaSketch',
   'vana-words': 'VanaWords',
+  'vana-duelo': 'VanaDuelo',
 }

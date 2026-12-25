@@ -2,10 +2,9 @@ import { HOST_DEVICE } from '@app/shared/device'
 import { useEffect, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { RoomProvider, useRoom } from '../lib/room'
-import { readStoredPlayer } from '../lib/player-storage'
+import { playerAuth } from '../lib/player-storage'
 import { UI_MODULES } from '@app/games/registry.ui'
 import type { GameId } from '@app/shared/constants'
-import type { SocketAuth } from '@app/shared/types'
 
 interface RoomLookup {
   exists: boolean
@@ -92,16 +91,8 @@ export function PlayPage() {
   if (!lookup) return <div className="min-h-[100dvh] bg-gradient-to-br from-blue-900 to-indigo-900" />
   if (!lookup.exists || !lookup.gameId) return <PinEntry error="PIN inválido ou sessão não encontrada." />
 
-  // A cada (re)ligação manda o jogador guardado neste telemóvel (id + chave secreta).
-  const getAuth = (): SocketAuth => {
-    const stored = readStoredPlayer(pin)
-    return stored && stored.sessionId === lookup.roomId
-      ? { role: 'player', pin, participantId: stored.participantId, playerKey: stored.playerKey }
-      : { role: 'player', pin }
-  }
-
   return (
-    <RoomProvider auth={{ role: 'player', pin }} getAuth={getAuth}>
+    <RoomProvider auth={{ role: 'player', pin }} getAuth={() => playerAuth(pin, lookup.roomId)}>
       <PlayerRoom pin={pin} gameId={lookup.gameId} />
     </RoomProvider>
   )

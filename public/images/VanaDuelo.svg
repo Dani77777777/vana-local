@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Logótipo provisório do VanaDuelo: dois lados, um relâmpago ao meio. -->
+  <defs><clipPath id="c"><circle cx="256" cy="256" r="216"/></clipPath></defs>
+  <circle cx="256" cy="256" r="244" fill="#1e1b4b"/>
+  <g clip-path="url(#c)">
+    <path d="M0 0h512v512H0z" fill="#0ea5e9"/>
+    <path d="M330 0H0v512h182z" fill="#f97316"/>
+    <circle cx="136" cy="214" r="52" fill="#fff7ed"/>
+    <path d="M40 420c0-74 42-122 96-122s96 48 96 122z" fill="#fff7ed"/>
+    <circle cx="376" cy="214" r="52" fill="#f0f9ff"/>
+    <path d="M280 420c0-74 42-122 96-122s96 48 96 122z" fill="#f0f9ff"/>
+  </g>
+  <path d="M302 44 170 286h78l-40 182 142-250h-82z" fill="#fde047" stroke="#1e1b4b" stroke-width="20" stroke-linejoin="round"/>
+</svg>

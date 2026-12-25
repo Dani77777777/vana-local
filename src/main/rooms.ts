@@ -7,7 +7,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import type { Server, Socket } from 'socket.io'
 import type { DB } from './db'
 import type { GameId } from '../shared/constants'
-import type { ActivatedMode, Actor, GameServerModule, ResultBatch, RoomContext, RoomInfo, RoomMode, RoomStateMessage, Viewer } from '../shared/types'
+import type { ActivatedMode, Actor, FinishedDuel, GameServerModule, ResultBatch, RoomContext, RoomInfo, RoomMode, RoomStateMessage, Viewer } from '../shared/types'
 import { SERVER_MODULES } from '../games/registry.server'
 import { generatePin } from '../shared/utils/pin'
 
@@ -26,6 +26,8 @@ export interface SocketData {
   role: 'host' | 'presentation' | 'control' | 'player'
   roomId?: string
   participantId?: string
+  /** VanaDuelo: o pedido de ligação de conta deste telemóvel. */
+  duelLink?: string
 }
 
 interface Room {
@@ -73,16 +75,21 @@ const channel = (roomId: string) => `room:${roomId}`
 export class RoomManager {
   private rooms = new Map<string, Room>()
   private tickTimer: ReturnType<typeof setInterval> | null = null
+  private disposed = false
   /** Avisa os menus do PC (ex.: o botão de atualizar fica desativado com uma sala aberta). */
   onRoomsChanged: () => void = () => {}
   /** Modos Oficial e Evento: o anfitrião guardou os resultados → lote para a fila de envio. */
   onResult: (room: RoomInfo, batch: ResultBatch, mode: ActivatedMode) => void = () => {}
+
+  /** VanaDuelo: acabou um jogo que vale pontos (pelo relógio, por uma resposta ou ao retomar a sala). */
+  onDuelFinished: (duels: FinishedDuel[]) => void = () => {}
 
   constructor(private db: DB, private io: Server, private lanBase: () => string) {
     this.tickTimer = setInterval(() => this.tick(), TICK_MS)
   }
 
   dispose() {
+    this.disposed = true
     if (this.tickTimer) clearInterval(this.tickTimer)
     for (const r of this.rooms.values()) {
       r.leaveTimers.forEach((t) => clearTimeout(t))
@@ -128,6 +135,7 @@ export class RoomManager {
     const module = SERVER_MODULES[gameId]
     if (!module) throw new Error('Este jogo ainda não está disponível nesta versão.')
     if (this.rooms.size > 0) throw new Error('Já há uma sala aberta. Fecha-a antes de começar outra.')
+    if ((mode === 'duel') !== (gameId === 'vana-duelo')) throw new Error('Modo desconhecido.')
     const id = randomUUID()
     const pin = this.uniquePin()
     const room: Room = {
@@ -215,7 +223,29 @@ export class RoomManager {
     this.rooms.set(room.id, room)
     this.persist(room, 'open')
     this.onRoomsChanged()
+    // Pode ter acabado mesmo antes de a app fechar, ou agora, ao retomar.
+    this.queueDuels(room)
     return this.info(room)
+  }
+
+  /** Jogos a valer pontos das salas que ficaram abertas: a app fechou antes de os pôr na fila. */
+  queueRecoverableDuels() {
+    const rows = this.db.prepare("SELECT * FROM rooms WHERE status = 'open' AND mode = 'duel'").all() as RoomRow[]
+    for (const r of rows) {
+      try { this.queueDuels({ mode: r.mode, module: SERVER_MODULES[r.game_id]!, state: JSON.parse(r.state) }) } catch (e) { console.error('[rooms] duelos por enviar', e) }
+    }
+  }
+
+  private queueDuels(room: Pick<Room, 'mode' | 'module' | 'state'>) {
+    if (room.mode !== 'duel') return
+    const duels = room.module.finishedDuels?.(room.state) ?? []
+    if (duels.length > 0) this.onDuelFinished(duels)
+  }
+
+  /** O jogo desta sala acabou agora. */
+  private finished(room: Room) {
+    this.onRoomsChanged()
+    this.queueDuels(room)
   }
 
   private persist(room: Room, status: 'open' | 'closed') {
@@ -249,10 +279,10 @@ export class RoomManager {
       const many = (this.io.sockets.adapter.rooms.get(channel(room.id))?.size ?? 0) > BIG_ROOM
       if (many && (actor.role === 'player' || actor.role === 'system')) room.batch ??= setTimeout(() => this.publish(room), BATCH_MS)
       else this.publish(room)
-      if (!wasFinished && room.module.isFinished(room.state)) this.onRoomsChanged()
+      if (!wasFinished && room.module.isFinished(room.state)) this.finished(room)
     }
     if (res.toast) this.io.to(channel(roomId)).except(this.nonControlSockets(room)).emit('room:toast', res.toast)
-    if (res.resultReady && room.mode !== 'community') {
+    if (res.resultReady && room.mode !== 'community' && room.mode !== 'duel') {
       try {
         this.onResult(this.info(room), room.module.buildResultBatch(room.state, { roomId: room.id }), room.mode)
       } catch (e) {
@@ -274,7 +304,7 @@ export class RoomManager {
           const wasFinished = room.module.isFinished(room.state)
           room.state = next
           this.publish(room)
-          if (!wasFinished && room.module.isFinished(room.state)) this.onRoomsChanged()
+          if (!wasFinished && room.module.isFinished(room.state)) this.finished(room)
         }
       } catch (e) {
         console.error('[rooms] tick', e)
@@ -381,6 +411,13 @@ export class RoomManager {
     set.add(socketId)
     const t = room.leaveTimers.get(participantId)
     if (t) { clearTimeout(t); room.leaveTimers.delete(participantId) }
+    if (set.size === 1) this.presenceChanged(room, participantId, true)
+  }
+
+  /** Avisa logo o jogo de que um jogador caiu ou voltou, se ele quiser saber (VanaDuelo). */
+  private presenceChanged(room: Room, participantId: string, online: boolean) {
+    const type = online ? 'system:online' : 'system:offline'
+    if (room.module.handlers[type]) this.dispatch(room.id, { role: 'system' }, type, { participantId })
   }
 
   /**
@@ -389,7 +426,8 @@ export class RoomManager {
    */
   detach(s: Socket) {
     const d = s.data as SocketData
-    if (!d.roomId) return
+    // A app está a fechar: os telemóveis não saíram, foi o servidor que parou.
+    if (!d.roomId || this.disposed) return
     const room = this.rooms.get(d.roomId)
     if (!room) return
     if (d.role === 'control' && room.activeControl === s.id) room.activeControl = null
@@ -398,6 +436,7 @@ export class RoomManager {
     const set = room.presence.get(pid)
     set?.delete(s.id)
     if (set && set.size > 0) return
+    this.presenceChanged(room, pid, false)
     if (room.leaveTimers.has(pid)) return
     room.leaveTimers.set(pid, setTimeout(() => {
       room.leaveTimers.delete(pid)

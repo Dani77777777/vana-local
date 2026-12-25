@@ -5,15 +5,17 @@ import { vanaQuestUi } from './vana-quest/ui'
 import { vanaCampUi } from './vana-camp/ui'
 import { vanaEspadaUi } from './vana-espada/ui'
 import { vanaWordsUi } from './vana-words/ui'
+import { vanaDueloUi } from './vana-duelo/ui'
 
 export const UI_MODULES: Partial<Record<GameId, GameUiModule>> = {
   'vana-quest': vanaQuestUi,
   'vana-camp': vanaCampUi,
   'vana-espada': vanaEspadaUi,
   'vana-words': vanaWordsUi,
+  'vana-duelo': vanaDueloUi,
 }
 
-/** Jogos da app e quando chegam (para o ecrã inicial). */
+/** Jogos do modo Comunidade e quando chegam (para o ecrã inicial). O VanaDuelo tem um cartão só dele. */
 export const GAME_CARDS: { id: GameId; nome: string; logo: string; fase: string; href?: string }[] = [
   { id: 'vana-quest', nome: 'VanaQuest', logo: '/images/VanaQuest.png', fase: '' },
   { id: 'vana-camp', nome: 'VanaCamp', logo: '/images/VanaCamp.png', fase: '', href: '/jogar/vana-camp' },

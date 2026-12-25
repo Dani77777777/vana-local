@@ -6,6 +6,7 @@ import { APP_NAME } from '@app/shared/constants'
 import { hostApi, hostBridge } from '../lib/host'
 import { useShellStatus } from './HostShell'
 import { AccountCard } from '../components/AccountCard'
+import { DuelAccountsCard } from '../components/DuelAccountsCard'
 import { AndroidUpdate } from '../components/AndroidUpdate'
 
 const UPDATE_LABEL: Record<string, string> = {
@@ -38,6 +39,7 @@ export function SettingsPage() {
       <h1 className="text-2xl font-black text-gray-900">Definições</h1>
 
       <AccountCard />
+      <DuelAccountsCard />
 
       <section className="bg-white rounded-3xl border p-6 space-y-4">
         <h2 className="font-black text-lg flex items-center gap-2"><Wifi className="w-5 h-5 text-blue-700" /> Rede</h2>

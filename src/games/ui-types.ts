@@ -17,6 +17,8 @@ export interface GameUiModule {
   Control: ComponentType
   /** Telemóvel do jogador: entrada (nome) + jogo. */
   Player: ComponentType<{ pin: string }>
+  /** O anfitrião a jogar no próprio aparelho (só os jogos em que isso faz sentido): o ecrã do jogador com um menu de anfitrião. */
+  HostPlayer?: ComponentType<{ pin: string; roomId: string; onShowRoom: () => void; onClose: () => void }>
   /** Editor do conteúdo da comunidade deste jogo. */
   ContentEditor?: ComponentType
 }

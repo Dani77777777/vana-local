@@ -16,6 +16,7 @@ export interface HostStatus {
   firewallExplained: boolean
   official: import('../pages/OfficialPage').OfficialStatus
   event: import('../pages/OfficialPage').OfficialStatus
+  duel: import('../../main/duelistas').DuelistasPublicStatus & { results: import('../../main/results-queue').QueueStatus }
   updater:
     | { status: 'idle' | 'checking' | 'none' | 'disabled'; roomOpen: boolean }
     | { status: 'downloading'; version: string; percent: number; roomOpen: boolean }

@@ -10,14 +10,18 @@
  *    mantém a fila. Nada se apaga por expirar ou terminar a ativação.
  *  - Os jogos dos eventos nacionais usam a mesma fila (`mode = 'event'`), mas vão para o hub e
  *    comprimidos: com centenas de jogadores passam do tamanho que o servidor dele aceita.
+ *  - Os do VanaDuelo (`mode = 'duel'`) entram sozinhos quando o jogo acaba e também vão para o hub.
+ *  - Cada modo envia à parte: um site lento, em baixo ou que peça outra versão não atrasa os outros.
  */
 import { gzipSync } from 'node:zlib'
 import type { DB } from './db'
 import type { OfficialMode } from './official'
-import type { ActivatedMode, ResultBatch } from '../shared/types'
+import type { Duelistas } from './duelistas'
+import type { RespostaJogo } from '../shared/duelo'
+import type { ActivatedMode, FinishedDuel, QueueMode, ResultBatch } from '../shared/types'
 
 interface Row {
-  mode: ActivatedMode
+  mode: QueueMode
   id: string
   game_id: string
   title: string
@@ -42,6 +46,8 @@ export interface QueueStatus {
 
 const CHECK_EVERY_MS = 60_000
 const MAX_BACKOFF_MS = 60 * 60 * 1000
+const MODES: QueueMode[] = ['official', 'event', 'duel']
+const PATH: Record<QueueMode, string> = { official: 'resultados', event: 'resultados', duel: 'vana-duelo/jogo' }
 
 export function backoffMs(attempts: number): number {
   return Math.min(MAX_BACKOFF_MS, 60_000 * 2 ** Math.max(0, attempts - 1))
@@ -49,15 +55,22 @@ export function backoffMs(attempts: number): number {
 
 export class ResultsQueue {
   private timer: ReturnType<typeof setInterval> | null = null
-  private running: Promise<void> | null = null
+  private running: Partial<Record<QueueMode, Promise<void>>> = {}
   /** O que o site de cada modo respondeu da última vez. */
-  private last: Record<ActivatedMode, { needsUpdate: boolean; error: string | null }> = {
+  private last: Record<QueueMode, { needsUpdate: boolean; error: string | null }> = {
     official: { needsUpdate: false, error: null },
     event: { needsUpdate: false, error: null },
+    duel: { needsUpdate: false, error: null },
   }
   private readonly fetch: typeof fetch
 
-  constructor(private db: DB, private modes: Record<ActivatedMode, OfficialMode>, private opts: { onChange?: () => void; fetch?: typeof fetch } = {}) {
+  constructor(private db: DB, private modes: Record<ActivatedMode, OfficialMode>, private opts: {
+    onChange?: () => void
+    fetch?: typeof fetch
+    duel?: Pick<Duelistas, 'assinarJogo' | 'atualizarAssinatura' | 'marcarBloqueado'>
+    /** O hub respondeu a um jogo do VanaDuelo. */
+    onDuelAnswer?: (id: string, answer: RespostaJogo) => void
+  } = {}) {
     this.fetch = opts.fetch ?? globalThis.fetch
   }
 
@@ -74,20 +87,29 @@ export class ResultsQueue {
 
   /** Novo lote (a partir do "Guardar prémios"). Repetir o mesmo jogo não cria outro. */
   async enqueue(batch: ResultBatch, title: string, mode: ActivatedMode) {
-    const { site, deviceId, envelope } = await this.modes[mode].signResults(batch)
+    this.insert({ id: batch.local_session_id, gameId: batch.game_id, title, playedAt: batch.played_at, mode }, await this.modes[mode].signResults(batch))
+  }
+
+  /** Um jogo do VanaDuelo que vale pontos. Repetir não faz mal: aqui e no hub conta o id do jogo. */
+  async enqueueDuel({ jogo, contas }: FinishedDuel) {
+    if (!this.opts.duel) return
+    this.insert({ id: jogo.id, gameId: 'vana-duelo', title: 'VanaDuelo', playedAt: new Date(jogo.inicio).toISOString(), mode: 'duel' }, await this.opts.duel.assinarJogo(jogo, contas))
+  }
+
+  private insert(game: { id: string; gameId: string; title: string; playedAt: string; mode: QueueMode }, { site, deviceId, envelope }: { site: string; deviceId: string; envelope: unknown }) {
     const now = new Date().toISOString()
     this.db.prepare(`
       INSERT OR IGNORE INTO results_queue (id, game_id, title, site, device_id, played_at, envelope, status, attempts, next_attempt_at, created_at, mode)
       VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?, ?)
-    `).run(batch.local_session_id, batch.game_id, title, site, deviceId, batch.played_at, JSON.stringify(envelope), now, now, mode)
+    `).run(game.id, game.gameId, game.title, site, deviceId, game.playedAt, JSON.stringify(envelope), now, now, game.mode)
     this.opts.onChange?.()
     this.sendDue(true).catch(() => {})
   }
 
-  status(mode: ActivatedMode): QueueStatus {
+  status(mode: QueueMode): QueueStatus {
     const pending = (this.db.prepare(`SELECT COUNT(*) AS n FROM results_queue WHERE status = 'pending' AND mode = ?`).get(mode) as { n: number }).n
     const rejected = this.db.prepare(`SELECT id, title, reason, played_at FROM results_queue WHERE status = 'rejected' AND mode = ? ORDER BY created_at DESC`).all(mode) as QueueStatus['rejected']
-    return { pending, rejected, needsUpdate: this.last[mode].needsUpdate, lastError: this.last[mode].error, sending: !!this.running }
+    return { pending, rejected, needsUpdate: this.last[mode].needsUpdate, lastError: this.last[mode].error, sending: !!this.running[mode] }
   }
 
   /** Esconder um lote rejeitado (já foi visto; o motivo fica no site, em Lotes rejeitados). */
@@ -97,51 +119,60 @@ export class ResultsQueue {
   }
 
   /** Envia os lotes cuja espera já passou (`force` = "Enviar agora": ignora a espera). */
-  sendDue(force = false): Promise<void> {
-    this.running ??= this.doSend(force).finally(() => {
-      this.running = null
-      this.opts.onChange?.()
-    })
-    return this.running
+  async sendDue(force = false): Promise<void> {
+    await Promise.all(MODES.map((mode) => {
+      this.running[mode] ??= this.doSend(mode, force).finally(() => {
+        delete this.running[mode]
+        this.opts.onChange?.()
+      })
+      return this.running[mode]
+    }))
   }
 
-  private async doSend(force: boolean) {
+  private async doSend(mode: QueueMode, force: boolean) {
     const now = new Date().toISOString()
     const rows = this.db.prepare(
-      `SELECT * FROM results_queue WHERE status = 'pending' ${force ? '' : 'AND next_attempt_at <= ?'} ORDER BY created_at`
-    ).all(...(force ? [] : [now])) as Row[]
+      `SELECT * FROM results_queue WHERE status = 'pending' AND mode = ? ${force ? '' : 'AND next_attempt_at <= ?'} ORDER BY created_at`
+    ).all(...(force ? [mode] : [mode, now])) as Row[]
     if (rows.length === 0) return
     // Ativação expirada (30 dias sem net)? Renova primeiro — o site só aceita lotes de PCs válidos.
     // Num evento não: o pacote expira de vez, e o hub aceita os jogos até 30 dias depois do fim.
-    if (rows.some((r) => r.mode === 'official') && this.modes.official.status() === 'expired') await this.modes.official.sync().catch(() => {})
+    if (mode === 'official' && this.modes.official.status() === 'expired') await this.modes.official.sync().catch(() => {})
 
+    const last = this.last[mode]
+    const zip = mode === 'event'
     /** Sites que pedem uma app mais nova: os outros continuam. */
     const outdated = new Set<string>()
     for (const row of rows) {
       if (outdated.has(row.site)) continue
-      const last = this.last[row.mode]
-      const zip = row.mode === 'event'
       let res: Response
       try {
-        res = await this.fetch(`${row.site}/api/app-local/resultados`, {
+        if (mode === 'duel' && this.opts.duel) row.envelope = JSON.stringify(await this.opts.duel.atualizarAssinatura(JSON.parse(row.envelope)))
+        res = await this.fetch(`${row.site}/api/app-local/${PATH[mode]}`, {
           method: 'POST',
           headers: { 'content-type': zip ? 'application/gzip' : 'application/json' },
           body: zip ? new Uint8Array(gzipSync(row.envelope)) : row.envelope,
           signal: AbortSignal.timeout(zip ? 90_000 : 30_000),
         })
       } catch {
-        this.retryLater(row, row.mode === 'event' ? 'Sem ligação ao hub nacional.' : 'Sem ligação ao site do clube.')
+        this.retryLater(row, mode === 'official' ? 'Sem ligação ao site do clube.' : 'Sem ligação ao hub nacional.')
         continue
       }
-      const body = (await res.json().catch(() => null)) as { estado?: string; erro?: string } | null
+      const body = (await res.json().catch(() => null)) as { estado?: string; erro?: string; contas?: unknown } | null
       if (res.ok && (body?.estado === 'aplicado' || body?.estado === 'ja-aplicado')) {
         this.db.prepare(`DELETE FROM results_queue WHERE id = ?`).run(row.id)
         last.needsUpdate = false
         last.error = null
+        if (mode === 'duel' && Array.isArray(body.contas)) this.opts.onDuelAnswer?.(row.id, { contas: body.contas })
         continue
       }
-      if (res.status === 422 || body?.estado === 'rejeitado') {
-        this.db.prepare(`UPDATE results_queue SET status = 'rejected', reason = ? WHERE id = ?`).run(body?.erro ?? 'Rejeitado pelo site.', row.id)
+      // VanaDuelo: um aparelho bloqueado (403) ou que o hub não conhece (401) nunca mais envia estes jogos.
+      const blocked = mode === 'duel' && (res.status === 401 || res.status === 403) && !!body?.erro
+      if (res.status === 422 || body?.estado === 'rejeitado' || blocked) {
+        const reason = body?.erro ?? 'Rejeitado pelo site.'
+        this.db.prepare(`UPDATE results_queue SET status = 'rejected', reason = ? WHERE id = ?`).run(reason, row.id)
+        if (mode === 'duel') this.opts.onDuelAnswer?.(row.id, { recusado: reason })
+        if (mode === 'duel' && res.status === 403) this.opts.duel?.marcarBloqueado()
         continue
       }
       if (res.status === 426) {

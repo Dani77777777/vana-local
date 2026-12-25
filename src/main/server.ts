@@ -26,6 +26,8 @@ import type { ActivatedMode, SocketAuth } from '../shared/types'
 import type { OfficialMode } from './official'
 import type { AccountLink } from './account'
 import type { ResultsQueue } from './results-queue'
+import type { Duelistas } from './duelistas'
+import type { RespostaJogo } from '../shared/duelo'
 import embeddedClubs from '../shared/clubes.json'
 
 /** Ações que o projetor pode pedir além de consultas. */
@@ -48,6 +50,8 @@ export interface ServerOptions {
   event: OfficialMode
   /** Conta do membro ligada a este PC (só identifica; não dá modo Oficial nem pontos). */
   account: AccountLink
+  /** VanaDuelo: as contas dos jogadores ligadas a este aparelho. */
+  duelists: Duelistas
   /** Fila dos resultados dos jogos oficiais (fase 3). */
   queue: ResultsQueue
 }
@@ -92,8 +96,26 @@ export class LocalServer {
     this.rooms.onResult = (info, batch, mode) => {
       opts.queue.enqueue(batch, info.title, mode).catch((e) => console.error('[server] lote de resultados', e))
     }
+    // VanaDuelo: um jogo a valer pontos entra na fila sozinho, sem ninguém carregar em nada.
+    this.rooms.onDuelFinished = (duels) => {
+      for (const d of duels) opts.queue.enqueueDuel(d).catch((e) => console.error('[server] jogo do VanaDuelo', e))
+    }
     this.routes()
     this.sockets()
+  }
+
+  private duelRooms() {
+    return this.rooms.openRooms().filter((r) => r.mode === 'duel')
+  }
+
+  /** As contas ou os valores do hub mudaram: a sala do VanaDuelo fica a saber. */
+  syncDuel() {
+    for (const r of this.duelRooms()) this.rooms.dispatch(r.roomId, { role: 'system' }, 'system:hub', this.opts.duelists.paraSala())
+  }
+
+  /** O hub respondeu a um jogo: quem ainda está na sala vê logo o que recebeu. */
+  duelAnswer(jogo: string, resposta: RespostaJogo) {
+    for (const r of this.duelRooms()) this.rooms.dispatch(r.roomId, { role: 'system' }, 'system:answer', { jogo, resposta })
   }
 
   // ── Rede ─────────────────────────────────────────────────────────────
@@ -238,6 +260,7 @@ export class LocalServer {
       official: { ...this.opts.official.publicStatus(), results: this.opts.queue.status('official') },
       event: { ...this.opts.event.publicStatus(), results: this.opts.queue.status('event') },
       account: this.opts.account.publicStatus(),
+      duel: { ...this.opts.duelists.publicStatus(), results: this.opts.queue.status('duel') },
     })))
 
     app.post('/api/host/network', wrap((req) => {
@@ -319,6 +342,19 @@ export class LocalServer {
       const file = { formato: 'vana-local', versao: 1, tipo: 'quests', conteudo: [{ title: quest.title, description: quest.description, theme: quest.theme, questions: quest.questions }] }
       return c.importFile(JSON.stringify(file))
     }))
+    // VanaDuelo: os jogadores deste aparelho
+    const duel = this.opts.duelists
+    const duelStatus = () => ({ ...duel.publicStatus(), results: this.opts.queue.status('duel') })
+    app.post('/api/host/duel/name', wrapAsync(async (req) => { await duel.setNome(req.body?.name, req.body?.site); return duelStatus() }))
+    app.post('/api/host/duel/check', wrapAsync(async () => { await duel.check(true); return duelStatus() }))
+    app.post('/api/host/duel/accounts/:id/remove', wrap((req) => { duel.remover(String(req.params.id)); return duelStatus() }))
+    app.post('/api/host/duel/reset', wrap(() => {
+      if (this.duelRooms().length > 0) throw new Error('Fecha a sala do VanaDuelo primeiro.')
+      duel.recomecar()
+      return duelStatus()
+    }))
+    app.post('/api/host/duel/send-results', wrapAsync(async () => { await this.opts.queue.sendDue(true); return duelStatus() }))
+    app.post('/api/host/duel/results/:id/dismiss', wrap((req) => { this.opts.queue.dismiss(String(req.params.id)); return duelStatus() }))
     // Modos Oficial (site do clube) e Evento (hub nacional): as mesmas rotas, cada um com a sua ativação.
     for (const mode of ['official', 'event'] as const) {
       const off = this.opts[mode]
@@ -355,7 +391,15 @@ export class LocalServer {
     app.post('/api/host/rooms', wrap((req) => {
       const gameId = req.body?.gameId as GameId
       if (!GAME_IDS.includes(gameId)) throw new Error('Jogo desconhecido')
-      if (!['vana-quest', 'vana-camp', 'vana-espada', 'vana-words'].includes(gameId)) throw new Error('Este jogo ainda não está disponível nesta versão.')
+      if (!['vana-quest', 'vana-camp', 'vana-espada', 'vana-words', 'vana-duelo'].includes(gameId)) throw new Error('Este jogo ainda não está disponível nesta versão.')
+      if (gameId === 'vana-duelo') {
+        // Modo próprio: cada jogo vale pontos ou não conforme as contas que lá estão.
+        if (req.body?.mode !== 'duel') throw new Error('O VanaDuelo só se joga no modo dele.')
+        const info = this.rooms.create('vana-duelo', 'duel', {})
+        this.syncDuel()
+        duel.check(true).catch((e) => console.error('[server] hub do VanaDuelo', e))
+        return info
+      }
       if (gameId === 'vana-words') return this.createWordsRoom(req.body)
       if (gameId === 'vana-camp') return this.createCampRoom(req.body)
       if (gameId === 'vana-espada') return this.createEspadaRoom(req.body)
@@ -386,8 +430,20 @@ export class LocalServer {
         questions: quest.questions,
       })
     }))
+    // O anfitrião que está a jogar neste aparelho conduz o jogo por aqui: a ligação do ecrã dele é a de um jogador.
+    app.post('/api/host/rooms/:id/action', wrap((req) => {
+      const type = String(req.body?.type ?? '')
+      if (!type.startsWith('host:')) throw new Error('Ação inválida.')
+      const res = this.rooms.dispatch(String(req.params.id), { role: 'control' }, type, req.body?.payload)
+      if (!res.ok) throw new Error(res.error ?? 'Erro')
+      return res
+    }))
     app.post('/api/host/rooms/:id/close', wrap((req) => this.rooms.close(String(req.params.id))))
-    app.post('/api/host/rooms/:id/resume', wrap((req) => this.rooms.resume(String(req.params.id))))
+    app.post('/api/host/rooms/:id/resume', wrap((req) => {
+      const info = this.rooms.resume(String(req.params.id))
+      this.syncDuel()
+      return info
+    }))
 
     // Interface (produção). Em desenvolvimento quem serve é o Vite (attachVite).
     if (!this.opts.isDev) {
@@ -572,14 +628,18 @@ export class LocalServer {
       })
 
       // Jogador entra na sala de espera (escreve o nome).
-      s.on('play:join', (payload: { name?: string; userId?: string | null; nucleoId?: string | null }, ack?: (r: unknown) => void) => {
+      s.on('play:join', (payload: { name?: string; userId?: string | null; nucleoId?: string | null; conta?: string; codigoPin?: string }, ack?: (r: unknown) => void) => {
         const reply = (r: unknown) => { if (typeof ack === 'function') ack(r) }
         const room = data.roomId ? this.rooms.get(data.roomId) : undefined
         if (data.role !== 'player' || !room) return reply({ ok: false, error: 'PIN inválido ou sessão não encontrada.' })
         if (data.participantId) {
           return reply({ ok: true, reply: { participantId: data.participantId, sessionId: room.id } })
         }
-        const res = this.rooms.dispatch(room.id, { role: 'system' }, 'system:join', { name: payload?.name, userId: payload?.userId ?? null, nucleoId: payload?.nucleoId ?? null })
+        let conta
+        if (room.mode === 'duel' && payload?.conta) {
+          try { conta = this.opts.duelists.confirmar(payload.conta, payload.codigoPin) } catch (e) { return reply({ ok: false, error: e instanceof Error ? e.message : 'Erro' }) }
+        }
+        const res = this.rooms.dispatch(room.id, { role: 'system' }, 'system:join', { name: payload?.name, userId: payload?.userId ?? null, nucleoId: payload?.nucleoId ?? null, conta })
         const r = res.reply as { participantId?: string; playerKey?: string } | undefined
         if (res.ok && r?.participantId) {
           data.participantId = r.participantId
@@ -587,6 +647,41 @@ export class LocalServer {
           this.rooms.sendState(room, s)
         }
         reply(res)
+      })
+
+      // VanaDuelo: escolher ou ligar uma conta. Só para quem está numa sala dele, e nunca passa pelo estado do jogo.
+      s.on('duel:account', (msg: { op?: string; [k: string]: unknown }, ack?: (r: unknown) => void) => {
+        const room = data.roomId ? this.rooms.get(data.roomId) : undefined
+        const run = async (): Promise<unknown> => {
+          if (data.role !== 'player' || room?.mode !== 'duel') throw new Error('A sala já foi fechada.')
+          const d = this.opts.duelists
+          switch (msg?.op) {
+            case 'list': {
+              const { contas, nome, bloqueado } = d.publicStatus()
+              return { aparelho: nome, bloqueado, contas: contas.map(({ id, nome, classe, nucleo, temPin }) => ({ id, nome, classe, nucleo, temPin })) }
+            }
+            case 'link': {
+              const r = await d.ligar(data.duelLink)
+              data.duelLink = r.pedido
+              return r
+            }
+            case 'link-status': return d.ligacao(msg.pedido)
+            case 'pin': return d.escolherPin(msg.pedido, msg.pin, msg.nome)
+            case 'remove': return d.remover(d.confirmar(msg.conta, msg.pin).id)
+            // Quem já está na sala sem conta passa a usar a dele.
+            case 'use': {
+              const conta = d.confirmar(msg.conta, msg.pin)
+              const res = this.rooms.dispatch(room.id, { role: 'system' }, 'system:account', { participantId: data.participantId, conta })
+              if (!res.ok) throw new Error(res.error ?? 'Erro')
+              return null
+            }
+            default: throw new Error('Ação inválida.')
+          }
+        }
+        run().then(
+          (reply) => { if (typeof ack === 'function') ack({ ok: true, reply }) },
+          (e) => { if (typeof ack === 'function') ack({ ok: false, error: e instanceof Error ? e.message : 'Erro' }) },
+        )
       })
 
       s.on('control:claim', () => {
